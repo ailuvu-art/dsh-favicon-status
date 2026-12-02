@@ -40,13 +40,36 @@ window.__ModuleLoader__.load({
 
     // ---------- pure state ----------
 
-    /** Top-level, non-blank, non-archived Sessions that the Host lists. */
-    function visibleSessions(list, archivedIds) {
+    /** Ids of every Session some listed Session records as its subagent child. */
+    function subagentIds(list) {
+      const ids = new Set()
+      for (const projection of Object.values(list.projectionsBySession ?? {})) {
+        const children = projection?.values?.subagentCatalog
+        if (!Array.isArray(children)) continue
+        for (const child of children) {
+          if (child !== null && typeof child === 'object' && typeof child.id === 'string') ids.add(child.id)
+        }
+      }
+      return ids
+    }
+
+    /**
+     * Whether a row is a main (user-facing, top-level) Session. Subagents, side
+     * conversations, and any Session a parent catalogs as its child are not.
+     */
+    function isMainSession(row, children) {
+      return row !== undefined && !row.blank
+        && row.origin === undefined && row.parentId === undefined
+        && !children.has(row.id)
+    }
+
+    /** Main, non-blank, non-archived Sessions that the Host lists. */
+    function visibleSessions(list, archivedIds, children = subagentIds(list)) {
       const out = []
       for (const id of list.ids ?? []) {
         if (archivedIds?.has(id)) continue
         const row = list.byId?.[id]
-        if (row === undefined || row.blank || row.origin === 'subagent' || row.parentId !== undefined) continue
+        if (!isMainSession(row, children)) continue
         out.push(row)
       }
       return out
@@ -57,7 +80,7 @@ window.__ModuleLoader__.load({
       return value !== null && typeof value === 'object' && Number.isSafeInteger(value.seq) ? value : null
     }
 
-    function isMain(row) {
+    function isOpenInMainView(row) {
       return (row.retainedBy?.mainView ?? 0) > 0
     }
 
@@ -84,14 +107,15 @@ window.__ModuleLoader__.load({
     function summarize(list, statuses, acks, archivedIds) {
       const counts = { red: 0, yellow: 0, green: 0, loading: 0 }
       const ack = []
-      for (const row of visibleSessions(list, archivedIds)) {
+      const children = subagentIds(list)
+      for (const row of visibleSessions(list, archivedIds, children)) {
         const status = statuses.get(row.id)
         const outcome = outcomeOf(list, row.id)
         const working = isWorking(list, statuses, row.id)
         const ownRunning = runningOf(list, statuses, row.id)
         let broken = false
         if (outcome !== null && !ownRunning && (acks[row.id] ?? -1) < outcome.seq) {
-          if (isMain(row)) ack.push([row.id, outcome.seq])
+          if (isOpenInMainView(row)) ack.push([row.id, outcome.seq])
           else broken = true
         }
         if (broken) counts.red++
@@ -102,8 +126,7 @@ window.__ModuleLoader__.load({
       if (archivedIds !== undefined) {
         for (const id of archivedIds) {
           const row = list.byId?.[id]
-          if (row === undefined || row.blank || row.origin === 'subagent' || row.parentId !== undefined) continue
-          if (!isMain(row)) continue
+          if (!isMainSession(row, children) || !isOpenInMainView(row)) continue
           const outcome = outcomeOf(list, row.id)
           if (outcome !== null && !runningOf(list, statuses, row.id) && (acks[row.id] ?? -1) < outcome.seq) {
             ack.push([row.id, outcome.seq])
@@ -343,11 +366,12 @@ window.__ModuleLoader__.load({
       return { show, release, repaint, refresh }
     }
 
-    const internals = { summarize, countFor, prefixOf, visibleSessions }
+    const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
     return {
-      inject: ['sessions', 'uiSession', 'locale', 'workspaces'],
+      // DSH >= 0.2.2-rc.2: the status table is its own service and must be injected.
+      inject: ['sessions', 'uiSession', 'uiSession.sessionStatus', 'locale', 'workspaces'],
       apply(ctx) {
         const painter = createPainter()
         const title = createTitle()
