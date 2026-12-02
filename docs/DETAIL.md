@@ -37,3 +37,4 @@ Turn off `@climber47/dsh-tab-status` first: both plugins rewrite the favicon and
 - Badge colours follow the active DSH theme and its light/dark mode.
 - Title words follow the DSH language setting: English, Vietnamese, and Simplified Chinese, with English as the fallback.
 - The failed-Session marker is stored per browser in `localStorage`; opening the Session acknowledges it. Clear `dsh-favicon-status.ack.v1` there to reset every mark.
+- The failed marker is a red **!** after the row's time label; the reason appears in the row's hover card, and the marker hides while you hover.

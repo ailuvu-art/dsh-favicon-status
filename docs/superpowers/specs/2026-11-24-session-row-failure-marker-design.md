@@ -130,7 +130,17 @@ Rulings:
 - The marker moves to **`sidebar.session.row.trailing`** as a non-interactive icon
   (visible at rest, hidden while the row is hovered, when the hover card's reason line
   takes over). The leading seat is removed.
-- A count of unacknowledged failures is added at **`sidebar.toggle.badge`**, so the
-  number is visible inside the page while the tab is focused.
+- A count at `sidebar.toggle.badge` was **attempted and withdrawn**. That seat is
+  `kind: 'single'` and core's `ui-settings-general` already occupies it at priority 0,
+  so a second registration at the same priority throws; shadowing it at a lower
+  priority would hide core's own update badge. The seat also renders only on the
+  collapsed rail (`!wide`), so even a successful registration would not show the count
+  in the default layout. The unacknowledged count therefore stays where it already is:
+  in the favicon dot and the title prefix.
 - Recolouring the row title and filtering the list stay **non-goals**: plugins receive
   no title hook and no list-level view control. Both belong in DSH core.
+
+Verification note (2026-12-02): the seats are mounted independently — a seat another
+plugin already occupies, or one an older composition does not declare, is logged and
+skipped instead of tearing down the seats that did mount. Tests cover both the
+trailing-seat failure and the occupied-single-seat case.

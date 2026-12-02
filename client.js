@@ -40,7 +40,6 @@ window.__ModuleLoader__.load({
         'failed.signedOut': 'signed out mid-turn',
         'failed.generic': 'failed',
         'failed.aria': 'Latest turn failed: {reason}',
-        'failed.badge': 'Failed Sessions: {n}',
       },
       vi: {
         red: 'Lỗi', yellow: 'Chờ bạn', green: 'Xong', loading: 'Đang chạy',
@@ -49,7 +48,6 @@ window.__ModuleLoader__.load({
         'failed.signedOut': 'phiên đăng nhập đã hết giữa lượt chạy',
         'failed.generic': 'gặp lỗi',
         'failed.aria': 'Lượt chạy gần nhất bị lỗi: {reason}',
-        'failed.badge': 'Phiên bị lỗi: {n}',
       },
       'zh-CN': {
         red: '出错', yellow: '待处理', green: '已完成', loading: '进行中',
@@ -58,7 +56,6 @@ window.__ModuleLoader__.load({
         'failed.signedOut': '运行中登录失效',
         'failed.generic': '失败',
         'failed.aria': '最后一轮失败：{reason}',
-        'failed.badge': '失败的会话：{n}',
       },
     }
     // DSH's built-in Chinese id is `zh`; `zh-CN` stays for older clients.
@@ -208,16 +205,6 @@ window.__ModuleLoader__.load({
       return n > 9 ? '9+' : n > 1 ? String(n) : ''
     }
 
-    /**
-     * Count shown by the sidebar toggle badge. Unlike the favicon, a lone
-     * failure still shows a number: inside the page there is room for it, and
-     * "1" is the answer to "which Session broke?".
-     * @param {number} n - number of unacknowledged failures.
-     * @returns {string} '' for none, '9+' above nine, the count otherwise.
-     */
-    function badgeText(n) {
-      return n <= 0 ? '' : n > 9 ? '9+' : String(n)
-    }
 
     /**
      * Title prefix, e.g. `⚠ 2 Waiting · `. A single running Session writes no number.
@@ -536,37 +523,8 @@ window.__ModuleLoader__.load({
         return h('span', {
           role: 'img',
           'aria-label': t('failed.aria', { reason }),
-          title: reason,
           style: { display: 'inline-flex', alignItems: 'center', pointerEvents: 'none' },
         }, alertIcon(14))
-      }
-
-      /** Count of unacknowledged failures, pinned to the sidebar toggle. */
-      function FailedCountBadge({ marks, t }) {
-        const count = React.useSyncExternalStore(marks.subscribe, () => marks.getSnapshot().size, () => 0)
-        const text = badgeText(count)
-        if (text === '') return null
-        const label = t('failed.badge', { n: count })
-        return h('span', {
-          role: 'img',
-          'aria-label': label,
-          title: label,
-          style: {
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minWidth: '16px',
-            height: '16px',
-            padding: '0 4px',
-            borderRadius: '8px',
-            background: errorColor,
-            color: '#ffffff',
-            fontSize: '10px',
-            fontWeight: 600,
-            lineHeight: 1,
-            pointerEvents: 'none',
-          },
-        }, text)
       }
 
       /** `Failed — <reason>` line inside the row's hover card. */
@@ -585,10 +543,10 @@ window.__ModuleLoader__.load({
         }, h('span', { style: { display: 'flex', marginTop: '3px' } }, dot(8)), h('span', null, t('red'), ' \u2014 ', failureText(mark.code, t)))
       }
 
-      return { FailedRowIcon, FailedRowReason, FailedCountBadge }
+      return { FailedRowIcon, FailedRowReason }
     }
 
-    const internals = { summarize, countFor, badgeText, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows, createRowMarks }
+    const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows, createRowMarks }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
     return {
@@ -645,7 +603,7 @@ window.__ModuleLoader__.load({
           try {
             const React = require?.('react')
             if (ctx.slots === undefined) return release
-            const { FailedRowIcon, FailedRowReason, FailedCountBadge } = createFailedSeat(React)
+            const { FailedRowIcon, FailedRowReason } = createFailedSeat(React)
             // The owner may re-run the registration callback later, so the
             // callback itself stays guarded too (a throw there would surface
             // as an uncaught error outside this effect).
@@ -657,13 +615,19 @@ window.__ModuleLoader__.load({
                 return null
               }
             }
+            // Each seat stands alone: a seat another plugin already occupies, or
+            // one an older composition does not declare, must not take the seats
+            // that did mount (or the favicon) down with it.
             const mount = (seat, id, Component) => {
-              const off = ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, id, order: 500 }, Component))
-              if (typeof off === 'function') offs.push(off)
+              try {
+                const off = ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, id, order: 500 }, Component))
+                if (typeof off === 'function') offs.push(off)
+              } catch (error) {
+                console.warn(`[dsh-favicon-status] seat "${seat}" unavailable:`, error)
+              }
             }
             mount('sidebar.session.row.trailing', 'dsh-favicon-status-failed-icon', guard(FailedRowIcon))
             mount('sidebar.session.row.hover', 'dsh-favicon-status-failed-reason', guard(FailedRowReason))
-            mount('sidebar.toggle.badge', 'dsh-favicon-status-failed-count', guard(FailedCountBadge))
           } catch (error) {
             console.warn('[dsh-favicon-status] row seats unavailable:', error)
             release()

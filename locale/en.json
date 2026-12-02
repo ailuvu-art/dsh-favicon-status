@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Tab status",
-    "description": "Mirrors Session status onto the browser tab. The favicon turns red when a turn broke, yellow when a Session waits for your answer or approval, green when a Session finished while you were elsewhere, and shows a spinner while Sessions run. The page title gets a matching prefix such as “⚠ 2 Waiting ·”. Opening the Session clears its badge. The broken Session’s row carries a red ! with the reason on hover, and the sidebar toggle counts the failures you have not opened.",
+    "description": "Mirrors Session status onto the browser tab. The favicon turns red when a turn broke, yellow when a Session waits for your answer or approval, green when a Session finished while you were elsewhere, and shows a spinner while Sessions run. The page title gets a matching prefix such as “⚠ 2 Waiting ·”. Opening the Session clears its badge. The broken Session’s row carries a red ! after its time, with the reason on hover.",
     "detail": "docs/DETAIL.md"
   }
 }

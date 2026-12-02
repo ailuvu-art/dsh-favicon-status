@@ -416,6 +416,60 @@ test('row-marks store notifies only on a real change', () => {
   assert.equal(seen.length, 2, 'unsubscribe stops notifications')
 })
 
+test('one unavailable seat does not take the other seat or the favicon down', () => {
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  const storage = new Map([['dsh-favicon-status.ack.v1', JSON.stringify({})]])
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, v) } },
+  })
+  const titleState = { value: 'Home — DeepSeek Harness' }
+  globalThis.document = {
+    get title() { return titleState.value },
+    set title(v) { titleState.value = v },
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: tag => tag === 'link'
+      ? { id: '', rel: '', type: '', href: '', remove() {} }
+      : { width: 0, height: 0, getContext: () => null },
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const listState = () => ({ phase: 'ready', ids: ['a'], byId: { a: row('a') }, projectionsBySession: { a: { values: { faviconTurnOutcome: { seq: 3, code: 'E' } } } } })
+  const store = { getSnapshot: listState, subscribe: () => () => {} }
+  const registered = []
+  const ctx = {
+    sessions: { list: store },
+    uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+    workspaces: { list: { getSnapshot: () => ({ phase: 'ready', archivedSessionIds: [] }), subscribe: () => () => {} } },
+    locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
+    effect: fn => { fn() },
+    on: () => () => {},
+    slots: {
+      inject: (seat, fn) => {
+        if (seat === 'sidebar.session.row.trailing') throw new Error('single slot is occupied')
+        return fn()
+      },
+      register: spec => { registered.push(spec.name); return () => {} },
+    },
+  }
+  try {
+    plugin.apply(ctx)
+    assert.deepEqual(registered, ['sidebar.session.row.hover'], 'the hover seat still mounts')
+    assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the favicon state still runs')
+  } finally {
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
+})
+
 test('plugin registers both row seats with their locale words', () => {
   const registered = []
   const cleanups = []
@@ -460,10 +514,10 @@ test('plugin registers both row seats with their locale words', () => {
   try {
     plugin.apply(ctx)
     mounted = registered.map(entry => entry.options.name)
-    assert.equal(registered.length, 3, 'all three seats are mounted')
+    assert.equal(registered.length, 2, 'both row seats are mounted')
     for (const fn of cleanups) fn()
-    assert.equal(registered.length, 0, 'teardown unregisters every seat')
-    assert.deepEqual(mounted.sort(), ['sidebar.session.row.hover', 'sidebar.session.row.trailing', 'sidebar.toggle.badge'])
+    assert.equal(registered.length, 0, 'teardown unregisters both seats')
+    assert.deepEqual(mounted.sort(), ['sidebar.session.row.hover', 'sidebar.session.row.trailing'])
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
@@ -474,8 +528,8 @@ test('plugin registers both row seats with their locale words', () => {
 
   assert.equal(localeRegistered, 'dsh-favicon-status')
   assert.ok(Array.isArray(mounted), 'mounted seats were observed before teardown')
-  assert.equal(injectedSeat, 'sidebar.toggle.badge', 'the last seat injected is the toggle badge')
-  for (const words of ['failed.unknown', 'failed.interrupted', 'failed.signedOut', 'failed.generic', 'failed.aria', 'failed.badge']) {
+  assert.equal(injectedSeat, 'sidebar.session.row.hover', 'the last seat injected is the hover card')
+  for (const words of ['failed.unknown', 'failed.interrupted', 'failed.signedOut', 'failed.generic', 'failed.aria']) {
     for (const language of ['en', 'vi', 'zh-CN']) {
       assert.equal(typeof registeredWords[language][words], 'string', `${language} ${words}`)
     }
@@ -657,7 +711,7 @@ test('a throwing module loader does not disable the favicon or title', () => {
   }
 })
 
-test('a seat registration failure disposes what was already mounted and keeps the favicon working', () => {
+test('a seat registration failure keeps the seat mounted before it and the favicon working', () => {
   const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const prevDocument = globalThis.document
   const prevMutationObserver = globalThis.MutationObserver
@@ -685,6 +739,7 @@ test('a seat registration failure disposes what was already mounted and keeps th
     subscribe: () => () => {},
   }
   const sync = []
+  const mountedSeats = []
   let disposed = 0
   const ctx = {
     sessions: { list: store },
@@ -698,13 +753,14 @@ test('a seat registration failure disposes what was already mounted and keeps th
         if (seat === 'sidebar.session.row.hover') throw new Error('seat is not declared')
         return fn()
       },
-      register: () => () => { disposed++ },
+      register: spec => { mountedSeats.push(spec.name); return () => { disposed++ } },
     },
   }
   try {
     plugin.apply(ctx)
     for (const fn of sync) fn()
-    assert.ok(disposed >= 1, 'the seat mounted before the failure is released')
+    assert.deepEqual(mountedSeats, ['sidebar.session.row.trailing'], 'the earlier seat stays mounted')
+    assert.equal(disposed, 0, 'no seat is torn down by another seat failing')
     assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the core status still runs')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
@@ -725,15 +781,7 @@ test('a failed row that core also calls completed-unread still carries a mark', 
     'core paints its own finished dot in the leading cell, so the mark must not depend on that cell being idle')
 })
 
-test('badgeText shows every count, hiding only zero', () => {
-  const { badgeText } = internals
-  assert.equal(badgeText(0), '')
-  assert.equal(badgeText(1), '1', 'one failure is still worth showing in the page')
-  assert.equal(badgeText(9), '9')
-  assert.equal(badgeText(12), '9+')
-})
-
-test('seats are registered where core leaves room: trailing, hover, toggle badge', () => {
+test('seats are registered where core leaves room: trailing and hover only', () => {
   const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const prevDocument = globalThis.document
   const prevMutationObserver = globalThis.MutationObserver
@@ -774,13 +822,11 @@ test('seats are registered where core leaves room: trailing, hover, toggle badge
   }
   try {
     plugin.apply(ctx)
-    assert.deepEqual(registered, [
-      'sidebar.session.row.trailing',
-      'sidebar.session.row.hover',
-      'sidebar.toggle.badge',
-    ])
+    assert.deepEqual(registered, ['sidebar.session.row.trailing', 'sidebar.session.row.hover'])
     assert.equal(requested.includes('sidebar.session.row.leading'), false,
       'the leading cell belongs to core status dots and cannot carry the mark')
+    assert.equal(requested.includes('sidebar.toggle.badge'), false,
+      'the toggle badge is a single seat core already occupies; registering there throws')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
