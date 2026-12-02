@@ -40,8 +40,7 @@ globalThis.__dshFaviconStatusTestHook = value => { internals = value }
 globalThis.window = { __ModuleLoader__: { load: ({ factory }) => { plugin = factory(name => (name === 'react' ? ReactStub : undefined)) } } }
 const ReactStub = {
   createElement: (type, props, ...children) => ({ type, props, children }),
-  useState: initial => [initial(), () => {}],
-  useEffect: () => {},
+  useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),
 }
 new Function(readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
 
@@ -412,6 +411,8 @@ test('row-marks store notifies only on a real change', () => {
 
 test('plugin registers both row seats with their locale words', () => {
   const registered = []
+  const cleanups = []
+  let mounted = []
   let injectedSeat
   let registeredWords
   let localeRegistered = ''
@@ -439,15 +440,23 @@ test('plugin registers both row seats with their locale words', () => {
       register: (ns, words) => { localeRegistered = ns; registeredWords = words; return () => {} },
       subscribe: () => () => {},
     },
-    effect: fn => { fn() },
+    effect: fn => { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose) },
     on: () => () => {},
     slots: {
       inject: (seat, fn) => { injectedSeat = seat; return fn() },
-      register: (options, Component) => { registered.push({ options, Component }) },
+      register: (options, Component) => {
+        registered.push({ options, Component })
+        return () => { const at = registered.findIndex(entry => entry.options === options); if (at >= 0) registered.splice(at, 1) }
+      },
     },
   }
   try {
-    plugin.apply(ctx, name => (name === 'react' ? ReactStub : undefined))
+    plugin.apply(ctx)
+    mounted = registered.map(entry => entry.options.name)
+    assert.equal(registered.length, 2, 'both seats are mounted')
+    for (const fn of cleanups) fn()
+    assert.equal(registered.length, 0, 'teardown unregisters both seats')
+    assert.deepEqual(mounted.sort(), ['sidebar.session.row.hover', 'sidebar.session.row.leading'])
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
@@ -457,15 +466,160 @@ test('plugin registers both row seats with their locale words', () => {
   }
 
   assert.equal(localeRegistered, 'dsh-favicon-status')
-  assert.deepEqual(registered.map(entry => entry.options.name).sort(), [
-    'sidebar.session.row.hover',
-    'sidebar.session.row.leading',
-  ])
-  assert.equal(typeof registered[0].Component, 'function')
+  assert.ok(Array.isArray(mounted), 'mounted seats were observed before teardown')
   assert.equal(injectedSeat, 'sidebar.session.row.hover', 'the last seat injected is the hover card')
   for (const words of ['failed.unknown', 'failed.interrupted', 'failed.signedOut', 'failed.generic', 'failed.aria']) {
     for (const language of ['en', 'vi', 'zh-CN']) {
       assert.equal(typeof registeredWords[language][words], 'string', `${language} ${words}`)
     }
   }
+})
+
+test('opening a failed Session clears row marks and the favicon in the same update', () => {
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  const storage = new Map([['dsh-favicon-status.ack.v1', JSON.stringify({})]])
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, v) } },
+  })
+  const titleState = { value: 'Home — DeepSeek Harness' }
+  globalThis.document = {
+    get title() { return titleState.value },
+    set title(v) { titleState.value = v },
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: tag => tag === 'link'
+      ? { id: '', rel: '', type: '', href: '', remove() {} }
+      : { width: 0, height: 0, getContext: () => null },
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const makeStore = (initial) => {
+    let value = initial
+    const listeners = new Set()
+    return {
+      getSnapshot: () => value,
+      subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn) } },
+      set: (next) => { value = next; for (const fn of listeners) fn() },
+    }
+  }
+  const sessionsList = makeStore(list([row('a')], { a: { seq: 5, code: 'E' } }))
+  const sessionStatus = makeStore(new Map([['a', st()]]))
+  const workspacesList = makeStore({ phase: 'ready', archivedSessionIds: [] })
+  const sync = []
+  const ctx = {
+    sessions: { list: sessionsList },
+    uiSession: { sessionStatus },
+    workspaces: { list: workspacesList },
+    locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
+    effect: fn => { sync.push(fn) },
+    on: () => () => {},
+    slots: { inject: (seat, fn) => fn(), register: () => () => {} },
+  }
+  try {
+    const { rowMarks } = plugin.apply(ctx, name => (name === 'react' ? ReactStub : undefined))
+    for (const fn of sync) fn()
+    assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the failure is announced first')
+    assert.equal(rowMarks.getSnapshot().has('a'), true, 'the row is marked first')
+    // Opening the Session acknowledges the failure: the next list notification must clear both.
+    sessionsList.set(list([row('a', { retainedBy: { mainView: 1 } })], { a: { seq: 5, code: 'E' } }))
+    assert.equal(titleState.value, 'Home — DeepSeek Harness', 'the favicon state is clear')
+    assert.equal(rowMarks.getSnapshot().has('a'), false, 'the row mark is cleared too')
+  } finally {
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
+})
+
+test('a loader that throws for React does not disable the favicon or title', () => {
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  const storage = new Map([['dsh-favicon-status.ack.v1', JSON.stringify({})]])
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, v) } },
+  })
+  const titleState = { value: 'Home — DeepSeek Harness' }
+  globalThis.document = {
+    get title() { return titleState.value },
+    set title(v) { titleState.value = v },
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: tag => tag === 'link'
+      ? { id: '', rel: '', type: '', href: '', remove() {} }
+      : { width: 0, height: 0, getContext: () => null },
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const store = {
+    getSnapshot: () => ({ phase: 'ready', ids: ['a'], byId: { a: row('a') }, projectionsBySession: { a: { values: { faviconTurnOutcome: { seq: 3, code: 'E' } } } } }),
+    subscribe: () => () => {},
+  }
+  const sync = []
+  const ctx = {
+    sessions: { list: store },
+    uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+    workspaces: { list: store },
+    locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
+    effect: fn => { sync.push(fn) },
+    on: () => () => {},
+  }
+  try {
+    plugin.apply(ctx, name => { throw new Error(`module ${String(name)} is not loaded`) })
+    for (const fn of sync) fn()
+    assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the core status still runs')
+  } finally {
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
+})
+
+test('the Chinese dictionary is registered under the stock zh id as well as zh-CN', () => {
+  let words
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {} } })
+  globalThis.document = {
+    title: '',
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const store = { getSnapshot: () => ({ phase: 'ready', ids: [], byId: {}, projectionsBySession: {} }), subscribe: () => () => {} }
+  try {
+    plugin.apply({
+      sessions: { list: store },
+      uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+      workspaces: { list: store },
+      locale: { bind: () => key => key, register: (ns, registered) => { words = registered; return () => {} }, subscribe: () => () => {} },
+      effect: fn => fn(),
+      on: () => () => {},
+    }, name => (name === 'react' ? ReactStub : undefined))
+  } finally {
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
+  assert.ok(words.zh, 'stock DSH Chinese id is zh')
+  assert.deepEqual(words.zh, words['zh-CN'], 'both ids carry the same dictionary')
 })

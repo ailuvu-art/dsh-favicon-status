@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
         'failed.interrupted': 'interrupted before finishing',
         'failed.signedOut': 'signed out mid-turn',
         'failed.generic': 'failed',
-        'failed.aria': 'Latest turn failed',
+        'failed.aria': 'Latest turn failed: {reason}',
       },
       vi: {
         red: 'Lỗi', yellow: 'Chờ bạn', green: 'Xong', loading: 'Đang chạy',
@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
         'failed.interrupted': 'bị ngắt giữa chừng',
         'failed.signedOut': 'phiên đăng nhập đã hết giữa lượt chạy',
         'failed.generic': 'gặp lỗi',
-        'failed.aria': 'Lượt chạy gần nhất bị lỗi',
+        'failed.aria': 'Lượt chạy gần nhất bị lỗi: {reason}',
       },
       'zh-CN': {
         red: '出错', yellow: '待处理', green: '已完成', loading: '进行中',
@@ -55,9 +55,11 @@ window.__ModuleLoader__.load({
         'failed.interrupted': '运行中途中断',
         'failed.signedOut': '运行中登录失效',
         'failed.generic': '失败',
-        'failed.aria': '最后一轮失败',
+        'failed.aria': '最后一轮失败：{reason}',
       },
     }
+    // DSH's built-in Chinese id is `zh`; `zh-CN` stays for older clients.
+    WORDS.zh = WORDS['zh-CN']
 
     // ---------- pure state ----------
 
@@ -469,13 +471,8 @@ window.__ModuleLoader__.load({
 
       /** This row's mark, or undefined when it is clean or already acknowledged. */
       function useMark(marks, sessionId) {
-        const [mark, setMark] = React.useState(() => marks.getSnapshot().get(sessionId))
-        React.useEffect(() => {
-          const read = () => setMark(marks.getSnapshot().get(sessionId))
-          read()
-          return marks.subscribe(read)
-        }, [marks, sessionId])
-        return mark
+        const read = () => marks.getSnapshot().get(sessionId)
+        return React.useSyncExternalStore(marks.subscribe, read, read)
       }
 
       function dot(size) {
@@ -497,7 +494,7 @@ window.__ModuleLoader__.load({
         if (mark === undefined) return null
         return h('span', {
           role: 'img',
-          'aria-label': t('failed.aria'),
+          'aria-label': t('failed.aria', { reason: failureText(mark.code, t) }),
           title: failureText(mark.code, t),
           style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
         }, dot(10))
@@ -552,34 +549,46 @@ window.__ModuleLoader__.load({
             initialized = true
             writeAcks(acks)
           }
-          rowMarks.publish(failedRows(list, statuses, acks, archivedIds))
           const summary = summarize(list, statuses, acks, archivedIds)
           if (summary.ack.length > 0) {
             for (const [id, seq] of summary.ack) acks[id] = seq
             writeAcks(acks)
           }
+          // Published after the acknowledgements commit, so the row and the
+          // favicon clear in the same update.
+          rowMarks.publish(failedRows(list, statuses, acks, archivedIds))
           painter.show(summary.kind, countFor(summary))
           title.set(summary.kind === 'idle' ? '' : prefixOf(summary, t(summary.kind)))
         }
 
         ctx.effect(() => ctx.locale.register(NS, WORDS), 'dsh-favicon-status.locale')
-        const React = require?.('react')
-        if (React !== undefined && React !== null && ctx.slots !== undefined) {
+        // Seats are a bonus surface: a loader that lacks React must not take
+        // the favicon and title down with it, so this stays in its own effect.
+        ctx.effect(() => {
+          let React
+          try {
+            React = require?.('react')
+          } catch {
+            React = undefined
+          }
+          if (React === undefined || React === null || ctx.slots === undefined) return
           const { FailedRowDot, FailedRowReason } = createFailedSeat(React)
-          ctx.effect(() => {
-            const offs = [
-              ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register(
-                { name: 'sidebar.session.row.leading', id: 'dsh-favicon-status-failed-dot', order: 500 },
-                props => FailedRowDot({ ...props, marks: rowMarks, t }),
-              )),
-              ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register(
-                { name: 'sidebar.session.row.hover', id: 'dsh-favicon-status-failed-reason', order: 500 },
-                props => FailedRowReason({ ...props, marks: rowMarks, t }),
-              )),
-            ]
-            return () => { for (const off of offs) if (typeof off === 'function') off() }
-          }, 'dsh-favicon-status.row-seats')
-        }
+          const wrappers = {
+            FailedRowDot: props => React.createElement(FailedRowDot, { ...props, marks: rowMarks, t }),
+            FailedRowReason: props => React.createElement(FailedRowReason, { ...props, marks: rowMarks, t }),
+          }
+          const offs = [
+            ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register(
+              { name: 'sidebar.session.row.leading', id: 'dsh-favicon-status-failed-dot', order: 500 },
+              wrappers.FailedRowDot,
+            )),
+            ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register(
+              { name: 'sidebar.session.row.hover', id: 'dsh-favicon-status-failed-reason', order: 500 },
+              wrappers.FailedRowReason,
+            )),
+          ]
+          return () => { for (const off of offs) if (typeof off === 'function') off() }
+        }, 'dsh-favicon-status.row-seats')
         ctx.on('theme/change', () => { painter.refresh() })
         ctx.effect(() => {
           title.watch()
@@ -600,6 +609,8 @@ window.__ModuleLoader__.load({
             title.dispose()
           }
         }, 'dsh-favicon-status')
+
+        return { rowMarks }
       },
     }
   },

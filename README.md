@@ -21,7 +21,7 @@ It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-stat
 - **Priority:** red > yellow > green > running > idle. The most urgent state wins.
 - **Counts:** the title always shows how many Sessions are in the winning state. The favicon dot shows a number only when there are several (up to `9+`).
 - **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do. The red row dot clears with them, because both read the same acknowledgement.
-- **Row dot vs. spinner:** a Session that is running again shows its spinner and no red dot; the failure reason then stays on the hover card only.
+- **Row dot vs. spinner:** a Session that is running again shows its spinner instead; the red dot and the hover reason both disappear with the marker until the new turn fails too.
 - **Row dot vs. amber dot:** the sidebar gives the leading cell to the row's own status first, so a failed Session that is also waiting on you keeps its amber dot and shows the failure reason on hover.
 - **Main Sessions only:** only top-level Sessions you started count. Subagent and side-conversation Sessions never show red, yellow or green on their own — a failed subagent does not turn the tab red. A running subagent still keeps its parent's spinner going.
 
