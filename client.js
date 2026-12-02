@@ -59,6 +59,7 @@ window.__ModuleLoader__.load({
      */
     function isMainSession(row, children) {
       return row !== undefined && !row.blank
+        // Any origin ('subagent', 'side', or a future kind) marks a non-main Session on purpose.
         && row.origin === undefined && row.parentId === undefined
         && !children.has(row.id)
     }
