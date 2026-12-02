@@ -37,7 +37,12 @@ test('schema accepts null and outcome, rejects garbage', () => {
 let internals
 let plugin
 globalThis.__dshFaviconStatusTestHook = value => { internals = value }
-globalThis.window = { __ModuleLoader__: { load: ({ factory }) => { plugin = factory() } } }
+globalThis.window = { __ModuleLoader__: { load: ({ factory }) => { plugin = factory(name => (name === 'react' ? ReactStub : undefined)) } } }
+const ReactStub = {
+  createElement: (type, props, ...children) => ({ type, props, children }),
+  useState: initial => [initial(), () => {}],
+  useEffect: () => {},
+}
 new Function(readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
 
 function row(id, extra = {}) {
@@ -258,7 +263,7 @@ test('plugin injects workspaces, waits for workspaces ready on first run, and re
   }
 
   try {
-    plugin.apply(ctx)
+    plugin.apply(ctx, name => (name === 'react' ? ReactStub : undefined))
 
     // Still pending workspaces: must not initialize acks or paint archived failure.
     assert.equal(storage.get('dsh-favicon-status.ack.v1'), undefined)
@@ -383,4 +388,84 @@ test('a row without a projection value is not marked and does not throw', () => 
   const { failedRows } = internals
   const l = { phase: 'ready', ids: ['a'], byId: { a: row('a') } }
   assert.equal(failedRows(l, new Map(), {}).size, 0)
+})
+
+test('row-marks store notifies only on a real change', () => {
+  const { createRowMarks } = internals
+  const store = createRowMarks()
+  const seen = []
+  const off = store.subscribe(() => seen.push([...store.getSnapshot().keys()]))
+
+  const first = new Map([['a', { seq: 1, code: 'E' }]])
+  store.publish(first)
+  assert.equal(store.getSnapshot(), first)
+
+  store.publish(new Map([['a', { seq: 1, code: 'E' }]]))
+  assert.equal(seen.length, 1, 'an equal map does not re-render rows')
+
+  store.publish(new Map())
+  assert.deepEqual(seen, [[ 'a' ], []])
+  off()
+  store.publish(new Map([['b', { seq: 2, code: 'E' }]]))
+  assert.equal(seen.length, 2, 'unsubscribe stops notifications')
+})
+
+test('plugin registers both row seats with their locale words', () => {
+  const registered = []
+  let injectedSeat
+  let registeredWords
+  let localeRegistered = ''
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {} } })
+  globalThis.document = {
+    title: 'Home — DeepSeek Harness',
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const store = () => ({ getSnapshot: () => ({ phase: 'ready', ids: [], byId: {}, projectionsBySession: {} }), subscribe: () => () => {} })
+  const ctx = {
+    sessions: { list: store() },
+    uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+    workspaces: { list: store() },
+    locale: {
+      bind: () => key => key,
+      register: (ns, words) => { localeRegistered = ns; registeredWords = words; return () => {} },
+      subscribe: () => () => {},
+    },
+    effect: fn => { fn() },
+    on: () => () => {},
+    slots: {
+      inject: (seat, fn) => { injectedSeat = seat; return fn() },
+      register: (options, Component) => { registered.push({ options, Component }) },
+    },
+  }
+  try {
+    plugin.apply(ctx, name => (name === 'react' ? ReactStub : undefined))
+  } finally {
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
+
+  assert.equal(localeRegistered, 'dsh-favicon-status')
+  assert.deepEqual(registered.map(entry => entry.options.name).sort(), [
+    'sidebar.session.row.hover',
+    'sidebar.session.row.leading',
+  ])
+  assert.equal(typeof registered[0].Component, 'function')
+  assert.equal(injectedSeat, 'sidebar.session.row.hover', 'the last seat injected is the hover card')
+  for (const words of ['failed.unknown', 'failed.interrupted', 'failed.signedOut', 'failed.generic', 'failed.aria']) {
+    for (const language of ['en', 'vi', 'zh-CN']) {
+      assert.equal(typeof registeredWords[language][words], 'string', `${language} ${words}`)
+    }
+  }
 })
