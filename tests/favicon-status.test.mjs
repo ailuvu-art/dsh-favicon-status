@@ -330,3 +330,30 @@ test('subagent waiting or unread does not show yellow or green', () => {
   const s = summarize(l, new Map([['c', st({ pendingInteraction: { kind: 'approval' }, completionUnread: true })]]), {})
   assert.equal(s.kind, 'idle')
 })
+
+// ---------- Session row failure marker ----------
+
+test('isFailed: only a fresh, non-running outcome counts', () => {
+  const { isFailed } = internals
+  assert.equal(isFailed(null, false, undefined), false, 'no outcome')
+  assert.equal(isFailed({ seq: 4, code: 'E' }, false, undefined), true)
+  assert.equal(isFailed({ seq: 4, code: 'E' }, true, undefined), false, 'retry in flight')
+  assert.equal(isFailed({ seq: 4, code: 'E' }, false, 4), false, 'already acknowledged')
+  assert.equal(isFailed({ seq: 4, code: 'E' }, false, 3), true, 'newer failure than the ack')
+  assert.equal(isFailed({ seq: 9, code: 'E' }, false, 4), true, 'second break re-arms an acked row')
+})
+
+test('failureText names known codes, falls back to the raw code', () => {
+  const { failureText } = internals
+  const words = {
+    'failed.unknown': 'turn ended with an error',
+    'failed.interrupted': 'interrupted before finishing',
+    'failed.signedOut': 'signed out mid-turn',
+    'failed.generic': 'failed',
+  }
+  const t = key => words[key] ?? key
+  assert.equal(failureText('UNKNOWN', t), 'turn ended with an error')
+  assert.equal(failureText('INTERRUPTED', t), 'interrupted before finishing')
+  assert.equal(failureText('ACCOUNT_SIGNED_OUT', t), 'signed out mid-turn')
+  assert.equal(failureText('RATE_LIMIT', t), 'failed (RATE_LIMIT)')
+})

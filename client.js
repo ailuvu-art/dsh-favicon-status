@@ -81,6 +81,24 @@ window.__ModuleLoader__.load({
       return value !== null && typeof value === 'object' && Number.isSafeInteger(value.seq) ? value : null
     }
 
+    /**
+     * Whether a Session's latest turn still counts as a failure for it.
+     * @param outcome - projected `{ seq, code }` or null.
+     * @param running - whether this Session itself is running a retry.
+     * @param ackSeq - failure seq this browser already acknowledged.
+     */
+    function isFailed(outcome, running, ackSeq) {
+      return outcome !== null && !running && (ackSeq ?? -1) < outcome.seq
+    }
+
+    /** Sentence for a failure code, in the active locale. */
+    function failureText(code, t) {
+      if (code === 'UNKNOWN') return t('failed.unknown')
+      if (code === 'INTERRUPTED') return t('failed.interrupted')
+      if (code === 'ACCOUNT_SIGNED_OUT') return t('failed.signedOut')
+      return `${t('failed.generic')} (${code})`
+    }
+
     function isOpenInMainView(row) {
       return (row.retainedBy?.mainView ?? 0) > 0
     }
@@ -115,7 +133,7 @@ window.__ModuleLoader__.load({
         const working = isWorking(list, statuses, row.id)
         const ownRunning = runningOf(list, statuses, row.id)
         let broken = false
-        if (outcome !== null && !ownRunning && (acks[row.id] ?? -1) < outcome.seq) {
+        if (isFailed(outcome, ownRunning, acks[row.id])) {
           if (isOpenInMainView(row)) ack.push([row.id, outcome.seq])
           else broken = true
         }
@@ -129,7 +147,7 @@ window.__ModuleLoader__.load({
           const row = list.byId?.[id]
           if (!isMainSession(row, children) || !isOpenInMainView(row)) continue
           const outcome = outcomeOf(list, row.id)
-          if (outcome !== null && !runningOf(list, statuses, row.id) && (acks[row.id] ?? -1) < outcome.seq) {
+          if (isFailed(outcome, runningOf(list, statuses, row.id), acks[row.id])) {
             ack.push([row.id, outcome.seq])
           }
         }
@@ -367,7 +385,7 @@ window.__ModuleLoader__.load({
       return { show, release, repaint, refresh }
     }
 
-    const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds }
+    const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
     return {
