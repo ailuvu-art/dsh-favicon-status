@@ -620,8 +620,8 @@ window.__ModuleLoader__.load({
             title.dispose()
           }
         }, 'dsh-favicon-status')
-
-        return { rowMarks }
+        // apply() returns nothing: Cordis reads apply's return value as a
+        // lifecycle effect, so a plain object here surfaces as `Invalid effect`.
       },
     }
   },

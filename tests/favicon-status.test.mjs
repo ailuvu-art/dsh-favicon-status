@@ -493,15 +493,30 @@ test('opening a failed Session clears row marks and the favicon in the same upda
     value: { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, v) } },
   })
   const titleState = { value: 'Home — DeepSeek Harness' }
+  // The page's real head, so the painted favicon link can be observed: the
+  // painter owns one `link[rel~="icon"]` while a state is showing.
+  const head = {
+    children: [],
+    appendChild(el) { this.children.push(el) },
+  }
+  const faviconLink = () => head.children.find(el => el.rel === 'icon')
+  const context = { drawImage() {}, beginPath() {}, arc() {}, stroke() {}, fill() {}, fillText() {} }
   globalThis.document = {
     get title() { return titleState.value },
     set title(v) { titleState.value = v },
-    head: { appendChild() {} },
+    head,
     querySelector: () => null,
-    querySelectorAll: () => [],
-    createElement: tag => tag === 'link'
-      ? { id: '', rel: '', type: '', href: '', remove() {} }
-      : { width: 0, height: 0, getContext: () => null },
+    querySelectorAll: selector => (selector === 'link[rel~="icon"]' ? head.children.filter(el => el.rel === 'icon') : []),
+    createElement: tag => (tag === 'link'
+      ? {
+        id: '', rel: '', type: '', href: '', parentNode: head, nextSibling: null,
+        getAttribute: () => null,
+        remove() {
+          const index = head.children.indexOf(this)
+          if (index >= 0) head.children.splice(index, 1)
+        },
+      }
+      : { width: 0, height: 0, getContext: () => context, toDataURL: () => 'data:image/png;base64,AAAA' }),
   }
   globalThis.Image = class {}
   globalThis.MutationObserver = class { observe() {} disconnect() {} }
@@ -518,6 +533,7 @@ test('opening a failed Session clears row marks and the favicon in the same upda
   const sessionStatus = makeStore(new Map([['a', st()]]))
   const workspacesList = makeStore({ phase: 'ready', archivedSessionIds: [] })
   const sync = []
+  const seats = new Map()
   const ctx = {
     sessions: { list: sessionsList },
     uiSession: { sessionStatus },
@@ -525,17 +541,25 @@ test('opening a failed Session clears row marks and the favicon in the same upda
     locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
     effect: fn => { sync.push(fn) },
     on: () => () => {},
-    slots: { inject: (seat, fn) => fn(), register: () => () => {} },
+    slots: {
+      inject: (seat, fn) => fn(),
+      register: (options, Component) => { seats.set(options.id ?? options.name, Component); return () => {} },
+    },
   }
   try {
-    const { rowMarks } = plugin.apply(ctx)
+    assert.equal(plugin.apply(ctx), undefined, 'apply returns no effect handle for Cordis to reject')
     for (const fn of sync) fn()
+    // The sidebar seat is the only supported reader of the marks; the props it
+    // receives carry the store the favicon publishes into.
+    const rowMarks = seats.get('dsh-favicon-status-failed-dot')({}).props.marks
     assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the failure is announced first')
     assert.equal(rowMarks.getSnapshot().has('a'), true, 'the row is marked first')
+    assert.equal(faviconLink()?.href, 'data:image/png;base64,AAAA', 'the favicon paints the failure first')
     // Opening the Session acknowledges the failure: the next list notification must clear both.
     sessionsList.set(list([row('a', { retainedBy: { mainView: 1 } })], { a: { seq: 5, code: 'E' } }))
-    assert.equal(titleState.value, 'Home — DeepSeek Harness', 'the favicon state is clear')
+    assert.equal(titleState.value, 'Home — DeepSeek Harness', 'the title prefix is cleared too')
     assert.equal(rowMarks.getSnapshot().has('a'), false, 'the row mark is cleared too')
+    assert.equal(faviconLink(), undefined, 'the painted favicon link is released with the mark')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
