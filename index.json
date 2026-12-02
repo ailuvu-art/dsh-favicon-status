@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Favicon status",
+    "vi": "Trạng thái favicon"
+  },
+  "description": {
+    "en": "Session status on the browser tab for DeepSeek Harness.",
+    "vi": "Trạng thái Session trên tab trình duyệt cho DeepSeek Harness."
+  },
+  "plugins": [
+    {
+      "name": "dsh-favicon-status",
+      "title": {
+        "en": "Tab status",
+        "vi": "Trạng thái tab"
+      },
+      "description": {
+        "en": "Mirrors Session status onto the browser tab. The favicon turns red when a turn broke, yellow when a Session waits for your answer or approval, green when a Session finished while you were elsewhere, and shows a spinner while Sessions run. The page title gets a matching prefix such as “⚠ 2 Waiting ·”. Opening the Session clears its badge. The sidebar row now carries the same red state, with the reason on hover.",
+        "vi": "Hiển thị trạng thái Session trên tab trình duyệt. Favicon chuyển đỏ khi lượt bị lỗi, vàng khi Session chờ bạn trả lời hoặc phê duyệt, xanh lá khi Session hoàn tất lúc bạn ở nơi khác, và hiện vòng xoay khi Session đang chạy. Tiêu đề trang có tiền tố tương ứng như “⚠ 2 Chờ bạn ·”. Mở Session sẽ xóa huy hiệu. Dòng trong danh sách phiên cũng hiện chấm đỏ, rê chuột để xem lý do."
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8cmVjdCB4PSI2IiB5PSIxMCIgd2lkdGg9IjUyIiBoZWlnaHQ9IjQwIiByeD0iOCIgZmlsbD0iIzNlOGNmMCIgb3BhY2l0eT0iLjE4Ii8+CiAgPHJlY3QgeD0iNiIgeT0iMTAiIHdpZHRoPSI1MiIgaGVpZ2h0PSIxMiIgcng9IjYiIGZpbGw9IiMzZThjZjAiLz4KICA8Y2lyY2xlIGN4PSIxOCIgY3k9IjM4IiByPSI3IiBmaWxsPSIjZTU0ODRkIi8+CiAgPGNpcmNsZSBjeD0iMzIiIGN5PSIzOCIgcj0iNyIgZmlsbD0iI2Y1YjMwMSIvPgogIDxjaXJjbGUgY3g9IjQ2IiBjeT0iMzgiIHI9IjciIGZpbGw9IiMzMGE0NmMiLz4KPC9zdmc+Cg==",
+      "author": "ailuvu-art",
+      "homepage": "https://github.com/ailuvu-art/dsh-favicon-status#readme",
+      "repository": {
+        "url": "https://github.com/ailuvu-art/dsh-favicon-status"
+      },
+      "metadata": {
+        "keywords": [
+          "deepseek",
+          "harness",
+          "dsh",
+          "dsh-plugin",
+          "favicon",
+          "tab-status"
+        ]
+      },
+      "dist-tags": {
+        "latest": "0.3.0"
+      },
+      "versions": [
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1796202210,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/ailuvu-art/dsh-favicon-status",
+            "commit": "f13d62a2172047196d4f3586d597750082f06e9f"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.3"
+          }
+        }
+      ]
+    }
+  ]
+}
