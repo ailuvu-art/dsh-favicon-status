@@ -1,0 +1,63 @@
+name: Market index
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - index.js
+      - client.js
+      - cordis.patch.yml
+      - icon.svg
+      - locale/**
+      - package.json
+      - package-lock.json
+      - scripts/**
+
+permissions:
+  contents: write
+
+concurrency:
+  group: market-index
+  cancel-in-progress: false
+
+jobs:
+  repin:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+      - name: Re-pin a Git-indexed release to this commit
+        run: |
+          source="$(node -e "const p=require('./package.json'); const e=require('./index.json').plugins.find(x=>x.name===p.name); process.stdout.write(e?.versions[0]?.source.type ?? '')")"
+          if [ "${source}" != "git" ]; then
+            echo "index.json uses ${source}; leave it to the Release workflow"
+            exit 0
+          fi
+          if ! node -e "const p=require('./package.json'); const e=require('./index.json').plugins.find(x=>x.name===p.name); process.exit(e && e.versions[0].version===p.version ? 0 : 1)"; then
+            echo "package.json version is not the released index version; leave it to the Release workflow"
+            exit 0
+          fi
+          node scripts/market-index.mjs --commit "${GITHUB_SHA}"
+          if git diff --quiet -- index.json; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.json
+          git commit -m "Update market index for ${GITHUB_SHA::7} [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then exit 0; fi
+            git pull --rebase origin main
+            sleep 2
+          done
+          exit 1

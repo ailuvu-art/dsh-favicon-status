@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: market-index
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Check tag matches package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "v${version}" = "${GITHUB_REF_NAME}" || {
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${version}" >&2
+            exit 1
+          }
+          git fetch origin main
+          git merge-base --is-ancestor "${GITHUB_SHA}" origin/main || {
+            echo "Tag ${GITHUB_REF_NAME} is not on main" >&2
+            exit 1
+          }
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run market:validate
+
+      - name: Check the npm version
+        id: npm-check
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "${name}@${version}" version >/dev/null 2>&1; then
+            echo "exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Publish to npm
+        id: npm-publish
+        if: steps.npm-check.outputs.exists != 'true' && env.NODE_AUTH_TOKEN != ''
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag=latest
+          case "${version}" in *-*) tag=next ;; esac
+          npm publish --provenance --access public --tag "${tag}"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Wait for the npm version
+        if: steps.npm-publish.outcome == 'success'
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          for attempt in $(seq 1 30); do
+            if npm view "${name}@${version}" version >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          echo "npm never served ${name}@${version}" >&2
+          exit 1
+
+      - name: Build the market index
+        run: |
+          if [ "${{ steps.npm-check.outputs.exists }}" = "true" ] || [ "${{ steps.npm-publish.outcome }}" = "success" ]; then
+            node scripts/market-index.mjs --npm
+          else
+            node scripts/market-index.mjs --commit "${GITHUB_SHA}"
+          fi
+          cp index.json "${RUNNER_TEMP}/release-index.json"
+
+      - name: Validate the released index
+        run: node scripts/market-index.mjs --validate --release
+
+      - name: Pack the npm tarball
+        id: pack
+        run: |
+          tarball="$(npm pack --silent | tail -n 1)"
+          echo "tarball=${tarball}" >> "${GITHUB_OUTPUT}"
+
+      - name: Commit the market index to main
+        run: |
+          git restore -- index.json
+          git fetch origin main
+          git checkout -B market-index origin/main
+          cp "${RUNNER_TEMP}/release-index.json" index.json
+          if git diff --quiet -- index.json; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.json
+          git commit -m "Release ${GITHUB_REF_NAME} [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then exit 0; fi
+            git pull --rebase origin main
+            sleep 2
+          done
+          exit 1
+
+      - name: Create or update the GitHub release
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${{ steps.pack.outputs.tarball }}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${{ steps.pack.outputs.tarball }}" --generate-notes
+          fi
