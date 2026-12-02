@@ -23,13 +23,14 @@ It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-stat
 - **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do. The red row dot clears with them, because both read the same acknowledgement.
 - **Row dot vs. spinner:** a Session that is running again shows its spinner instead; the red dot and the hover reason both disappear with the marker until the new turn fails too.
 - **Row dot vs. amber dot:** the sidebar gives the leading cell to the row's own status first, so a failed Session that is also waiting on you keeps its amber dot and shows the failure reason on hover.
+- **Row dot vs. core's own dot:** DSH puts its status dot in that cell before this plugin's seat is considered. From DSH 0.2.3 a failed-but-unread row already shows a red dot of its own; on 0.2.2-rc.3 that row shows core's green "done" dot instead, so the hover card is the reliable place to read the failure there.
 - **Main Sessions only:** only top-level Sessions you started count. Subagent and side-conversation Sessions never show red, yellow or green on their own — a failed subagent does not turn the tab red. A running subagent still keeps its parent's spinner going.
 
 The DSH title (`<session> — DeepSeek Harness`) is kept; the prefix is layered in front of it.
 
 ## Requirements
 
-- DeepSeek Harness **0.2.2-rc.3 or later**, Web UI.
+- DeepSeek Harness **0.2.2-rc.3 or later**, Web UI. The row dot is a bonus on top of whatever core already paints in that cell; the hover reason works on every supported version.
 - A browser that shows favicons in the tab bar. Some browsers hide favicons for pinned or grouped tabs.
 
 ## Install
@@ -80,6 +81,7 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
 ## Troubleshooting
 
 - **No change at all:** hard-refresh the tab (Ctrl+Shift+R / Cmd+Shift+R). In **Plugins**, check that the `favicon-status` row is on. Then look in the browser console for `dsh-favicon-status` or `slot entry crashed` errors.
+- **No red dot on the row but the hover says failed:** the row's own status owns that cell — an approval request, an unread completion, or core's own error dot takes it. Open the hover card, or the Session.
 - **The red dot never clears:** open the broken Session in the main view. To reset everything, run `localStorage.removeItem('dsh-favicon-status.ack.v1')` in the console and refresh.
 - **The favicon flickers between two icons:** another plugin also rewrites the favicon. Turn it off.
 

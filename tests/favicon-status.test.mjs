@@ -37,7 +37,14 @@ test('schema accepts null and outcome, rejects garbage', () => {
 let internals
 let plugin
 globalThis.__dshFaviconStatusTestHook = value => { internals = value }
-globalThis.window = { __ModuleLoader__: { load: ({ factory }) => { plugin = factory(name => (name === 'react' ? ReactStub : undefined)) } } }
+let loaderFails = false
+globalThis.window = { __ModuleLoader__: { load: ({ factory }) => { plugin = factory(name => {
+  if (name === 'react') {
+    if (loaderFails) throw new Error('module react is not loaded')
+    return ReactStub
+  }
+  throw new Error(`module ${String(name)} is not loaded`)
+}) } } }
 const ReactStub = {
   createElement: (type, props, ...children) => ({ type, props, children }),
   useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),
@@ -262,7 +269,7 @@ test('plugin injects workspaces, waits for workspaces ready on first run, and re
   }
 
   try {
-    plugin.apply(ctx, name => (name === 'react' ? ReactStub : undefined))
+    plugin.apply(ctx)
 
     // Still pending workspaces: must not initialize acks or paint archived failure.
     assert.equal(storage.get('dsh-favicon-status.ack.v1'), undefined)
@@ -521,7 +528,7 @@ test('opening a failed Session clears row marks and the favicon in the same upda
     slots: { inject: (seat, fn) => fn(), register: () => () => {} },
   }
   try {
-    const { rowMarks } = plugin.apply(ctx, name => (name === 'react' ? ReactStub : undefined))
+    const { rowMarks } = plugin.apply(ctx)
     for (const fn of sync) fn()
     assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the failure is announced first')
     assert.equal(rowMarks.getSnapshot().has('a'), true, 'the row is marked first')
@@ -529,55 +536,6 @@ test('opening a failed Session clears row marks and the favicon in the same upda
     sessionsList.set(list([row('a', { retainedBy: { mainView: 1 } })], { a: { seq: 5, code: 'E' } }))
     assert.equal(titleState.value, 'Home — DeepSeek Harness', 'the favicon state is clear')
     assert.equal(rowMarks.getSnapshot().has('a'), false, 'the row mark is cleared too')
-  } finally {
-    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
-    else delete globalThis.localStorage
-    globalThis.document = prevDocument
-    globalThis.MutationObserver = prevMutationObserver
-    globalThis.Image = prevImage
-  }
-})
-
-test('a loader that throws for React does not disable the favicon or title', () => {
-  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  const prevDocument = globalThis.document
-  const prevMutationObserver = globalThis.MutationObserver
-  const prevImage = globalThis.Image
-  const storage = new Map([['dsh-favicon-status.ack.v1', JSON.stringify({})]])
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, v) } },
-  })
-  const titleState = { value: 'Home — DeepSeek Harness' }
-  globalThis.document = {
-    get title() { return titleState.value },
-    set title(v) { titleState.value = v },
-    head: { appendChild() {} },
-    querySelector: () => null,
-    querySelectorAll: () => [],
-    createElement: tag => tag === 'link'
-      ? { id: '', rel: '', type: '', href: '', remove() {} }
-      : { width: 0, height: 0, getContext: () => null },
-  }
-  globalThis.Image = class {}
-  globalThis.MutationObserver = class { observe() {} disconnect() {} }
-  const store = {
-    getSnapshot: () => ({ phase: 'ready', ids: ['a'], byId: { a: row('a') }, projectionsBySession: { a: { values: { faviconTurnOutcome: { seq: 3, code: 'E' } } } } }),
-    subscribe: () => () => {},
-  }
-  const sync = []
-  const ctx = {
-    sessions: { list: store },
-    uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
-    workspaces: { list: store },
-    locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
-    effect: fn => { sync.push(fn) },
-    on: () => () => {},
-  }
-  try {
-    plugin.apply(ctx, name => { throw new Error(`module ${String(name)} is not loaded`) })
-    for (const fn of sync) fn()
-    assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the core status still runs')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
@@ -612,7 +570,7 @@ test('the Chinese dictionary is registered under the stock zh id as well as zh-C
       locale: { bind: () => key => key, register: (ns, registered) => { words = registered; return () => {} }, subscribe: () => () => {} },
       effect: fn => fn(),
       on: () => () => {},
-    }, name => (name === 'react' ? ReactStub : undefined))
+    })
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
@@ -622,4 +580,113 @@ test('the Chinese dictionary is registered under the stock zh id as well as zh-C
   }
   assert.ok(words.zh, 'stock DSH Chinese id is zh')
   assert.deepEqual(words.zh, words['zh-CN'], 'both ids carry the same dictionary')
+})
+test('a throwing module loader does not disable the favicon or title', () => {
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  const storage = new Map([['dsh-favicon-status.ack.v1', JSON.stringify({})]])
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, v) } },
+  })
+  const titleState = { value: 'Home — DeepSeek Harness' }
+  globalThis.document = {
+    get title() { return titleState.value },
+    set title(v) { titleState.value = v },
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: tag => tag === 'link'
+      ? { id: '', rel: '', type: '', href: '', remove() {} }
+      : { width: 0, height: 0, getContext: () => null },
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const store = {
+    getSnapshot: () => ({ phase: 'ready', ids: ['a'], byId: { a: row('a') }, projectionsBySession: { a: { values: { faviconTurnOutcome: { seq: 3, code: 'E' } } } } }),
+    subscribe: () => () => {},
+  }
+  const sync = []
+  const ctx = {
+    sessions: { list: store },
+    uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+    workspaces: { list: store },
+    locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
+    effect: fn => { sync.push(fn) },
+    on: () => () => {},
+    slots: { inject: (seat, fn) => fn(), register: () => () => {} },
+  }
+  loaderFails = true
+  try {
+    plugin.apply(ctx)
+    for (const fn of sync) fn()
+    assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the core status still runs')
+  } finally {
+    loaderFails = false
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
+})
+
+test('a seat registration failure disposes what was already mounted and keeps the favicon working', () => {
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  const storage = new Map([['dsh-favicon-status.ack.v1', JSON.stringify({})]])
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, v) } },
+  })
+  const titleState = { value: 'Home — DeepSeek Harness' }
+  globalThis.document = {
+    get title() { return titleState.value },
+    set title(v) { titleState.value = v },
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: tag => tag === 'link'
+      ? { id: '', rel: '', type: '', href: '', remove() {} }
+      : { width: 0, height: 0, getContext: () => null },
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const store = {
+    getSnapshot: () => ({ phase: 'ready', ids: ['a'], byId: { a: row('a') }, projectionsBySession: { a: { values: { faviconTurnOutcome: { seq: 3, code: 'E' } } } } }),
+    subscribe: () => () => {},
+  }
+  const sync = []
+  let disposed = 0
+  const ctx = {
+    sessions: { list: store },
+    uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+    workspaces: { list: store },
+    locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
+    effect: fn => { sync.push(fn) },
+    on: () => () => {},
+    slots: {
+      inject: (seat, fn) => {
+        if (seat === 'sidebar.session.row.hover') throw new Error('seat is not declared')
+        return fn()
+      },
+      register: () => () => { disposed++ },
+    },
+  }
+  try {
+    plugin.apply(ctx)
+    for (const fn of sync) fn()
+    assert.ok(disposed >= 1, 'the seat mounted before the failure is released')
+    assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the core status still runs')
+  } finally {
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
 })

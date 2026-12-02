@@ -562,32 +562,43 @@ window.__ModuleLoader__.load({
         }
 
         ctx.effect(() => ctx.locale.register(NS, WORDS), 'dsh-favicon-status.locale')
-        // Seats are a bonus surface: a loader that lacks React must not take
-        // the favicon and title down with it, so this stays in its own effect.
+        // Seats are a bonus surface: neither a loader without React nor a
+        // missing seat may take the favicon and title down with it, so setup
+        // stays in its own effect and every partial mount is released.
         ctx.effect(() => {
-          let React
+          const offs = []
+          const release = () => {
+            while (offs.length > 0) {
+              const off = offs.pop()
+              if (typeof off === 'function') off()
+            }
+          }
           try {
-            React = require?.('react')
-          } catch {
-            React = undefined
+            const React = require?.('react')
+            if (ctx.slots === undefined) return release
+            const { FailedRowDot, FailedRowReason } = createFailedSeat(React)
+            // The owner may re-run the registration callback later, so the
+            // callback itself stays guarded too (a throw there would surface
+            // as an uncaught error outside this effect).
+            const guard = Component => props => {
+              try {
+                return React.createElement(Component, { ...props, marks: rowMarks, t })
+              } catch (error) {
+                console.warn('[dsh-favicon-status] row seat render failed:', error)
+                return null
+              }
+            }
+            const mount = (seat, id, Component) => {
+              const off = ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, id, order: 500 }, Component))
+              if (typeof off === 'function') offs.push(off)
+            }
+            mount('sidebar.session.row.leading', 'dsh-favicon-status-failed-dot', guard(FailedRowDot))
+            mount('sidebar.session.row.hover', 'dsh-favicon-status-failed-reason', guard(FailedRowReason))
+          } catch (error) {
+            console.warn('[dsh-favicon-status] row seats unavailable:', error)
+            release()
           }
-          if (React === undefined || React === null || ctx.slots === undefined) return
-          const { FailedRowDot, FailedRowReason } = createFailedSeat(React)
-          const wrappers = {
-            FailedRowDot: props => React.createElement(FailedRowDot, { ...props, marks: rowMarks, t }),
-            FailedRowReason: props => React.createElement(FailedRowReason, { ...props, marks: rowMarks, t }),
-          }
-          const offs = [
-            ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register(
-              { name: 'sidebar.session.row.leading', id: 'dsh-favicon-status-failed-dot', order: 500 },
-              wrappers.FailedRowDot,
-            )),
-            ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register(
-              { name: 'sidebar.session.row.hover', id: 'dsh-favicon-status-failed-reason', order: 500 },
-              wrappers.FailedRowReason,
-            )),
-          ]
-          return () => { for (const off of offs) if (typeof off === 'function') off() }
+          return release
         }, 'dsh-favicon-status.row-seats')
         ctx.on('theme/change', () => { painter.refresh() })
         ctx.effect(() => {
