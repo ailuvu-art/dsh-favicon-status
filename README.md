@@ -4,6 +4,7 @@ Shows [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Sessio
 
 - **Favicon badge**: a coloured dot on the tab icon, or a spinning ring while Sessions run.
 - **Title prefix**: a short status in front of the page title, such as `⚠ 2 Waiting · `.
+- **Row marker**: a red dot on the broken Session's sidebar row, with the reason on hover.
 
 It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-status), which crashes on DSH 0.2.x, and adds a red "broken" state.
 
@@ -19,7 +20,9 @@ It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-stat
 
 - **Priority:** red > yellow > green > running > idle. The most urgent state wins.
 - **Counts:** the title always shows how many Sessions are in the winning state. The favicon dot shows a number only when there are several (up to `9+`).
-- **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do.
+- **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do. The red row dot clears with them, because both read the same acknowledgement.
+- **Row dot vs. spinner:** a Session that is running again shows its spinner and no red dot; the failure reason then stays on the hover card only.
+- **Row dot vs. amber dot:** the sidebar gives the leading cell to the row's own status first, so a failed Session that is also waiting on you keeps its amber dot and shows the failure reason on hover.
 - **Main Sessions only:** only top-level Sessions you started count. Subagent and side-conversation Sessions never show red, yellow or green on their own — a failed subagent does not turn the tab red. A running subagent still keeps its parent's spinner going.
 
 The DSH title (`<session> — DeepSeek Harness`) is kept; the prefix is layered in front of it.
@@ -71,6 +74,7 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
 - **Browser** ([`client.js`](client.js)) reads the same session list and session status the sidebar uses, picks the state, and:
   - replaces the favicon `<link>` with a canvas-drawn PNG, putting the original links back when idle;
   - adds the title prefix and re-applies it, via a `MutationObserver`, whenever something else rewrites the title.
+  - **Row marker**: the browser half also derives a failed-Session map on every update and publishes it to two sidebar seats, `sidebar.session.row.leading` (red dot) and `sidebar.session.row.hover` (`Failed — <reason>`). Only main, non-archived, non-running Sessions whose failure is newer than the acknowledgement carry a mark.
 - **Red acknowledgement** is stored per browser in `localStorage` under `dsh-favicon-status.ack.v1`. The first time the plugin runs, failures that already exist count as seen, so the tab does not start out red.
 
 ## Troubleshooting
