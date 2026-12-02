@@ -288,3 +288,45 @@ test('plugin injects workspaces, waits for workspaces ready on first run, and re
     globalThis.Image = prevImage
   }
 })
+
+// ---------- main Session only ----------
+
+test('plugin injects uiSession.sessionStatus (DSH >= 0.2.2-rc.2)', () => {
+  assert.ok(plugin.inject.includes('uiSession'))
+  assert.ok(plugin.inject.includes('uiSession.sessionStatus'))
+})
+
+test('subagent failure never turns the favicon red', () => {
+  const { summarize } = internals
+  const l = list([row('p'), row('c', { origin: 'subagent', parentId: 'p' })], { c: { seq: 3, code: 'RATE_LIMIT' } })
+  l.projectionsBySession.p = { values: { subagentCatalog: [{ id: 'c' }] } }
+  const s = summarize(l, new Map([['p', st()], ['c', st({ completionUnread: true })]]), {})
+  assert.equal(s.kind, 'idle')
+  assert.equal(s.counts.red, 0)
+  assert.deepEqual(s.ack, [])
+})
+
+test('cataloged child without origin metadata is still treated as a subagent', () => {
+  const { summarize } = internals
+  const l = list([row('p'), row('c')], { c: { seq: 3, code: 'SERVER' } })
+  l.projectionsBySession.p = { values: { subagentCatalog: [{ id: 'c' }] } }
+  assert.equal(summarize(l, new Map(), {}).kind, 'idle')
+})
+
+test('side conversation failure is ignored; main failure still shows', () => {
+  const { summarize } = internals
+  const l = list([row('m'), row('side', { origin: 'side', parentId: 'm' })], {
+    side: { seq: 2, code: 'E' },
+    m: { seq: 9, code: 'E' },
+  })
+  const s = summarize(l, new Map(), {})
+  assert.equal(s.kind, 'red')
+  assert.equal(s.counts.red, 1)
+})
+
+test('subagent waiting or unread does not show yellow or green', () => {
+  const { summarize } = internals
+  const l = list([row('p'), row('c', { origin: 'subagent', parentId: 'p' })])
+  const s = summarize(l, new Map([['c', st({ pendingInteraction: { kind: 'approval' }, completionUnread: true })]]), {})
+  assert.equal(s.kind, 'idle')
+})

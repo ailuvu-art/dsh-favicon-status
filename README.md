@@ -20,7 +20,7 @@ It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-stat
 - **Priority:** red > yellow > green > running > idle. The most urgent state wins.
 - **Counts:** the title always shows how many Sessions are in the winning state. The favicon dot shows a number only when there are several (up to `9+`).
 - **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do.
-- **Subagents:** subagent Sessions are not counted on their own; their parent carries the status.
+- **Main Sessions only:** only top-level Sessions you started count. Subagent and side-conversation Sessions never show red, yellow or green on their own — a failed subagent does not turn the tab red. A running subagent still keeps its parent's spinner going.
 
 The DSH title (`<session> — DeepSeek Harness`) is kept; the prefix is layered in front of it.
 
