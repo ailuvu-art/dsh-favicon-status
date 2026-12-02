@@ -160,6 +160,22 @@ window.__ModuleLoader__.load({
       return { kind, counts, ack }
     }
 
+    /**
+     * Failure marks for the Session list, keyed by Session id.
+     * Only main, non-archived, non-running rows whose outcome is newer than the
+     * acknowledgement carry a mark. Never acknowledges anything: the tab summary
+     * owns that, so both surfaces clear together.
+     */
+    function failedRows(list, statuses, acks, archivedIds) {
+      const marks = new Map()
+      for (const row of visibleSessions(list, archivedIds)) {
+        const outcome = outcomeOf(list, row.id)
+        if (!isFailed(outcome, runningOf(list, statuses, row.id), acks[row.id])) continue
+        marks.set(row.id, { seq: outcome.seq, code: outcome.code })
+      }
+      return marks
+    }
+
     /** Count shown inside the favicon dot; a lone Session or the spinner shows none. */
     function countFor(summary) {
       const n = summary.kind === 'loading' || summary.kind === 'idle' ? 0 : summary.counts[summary.kind]
@@ -385,7 +401,7 @@ window.__ModuleLoader__.load({
       return { show, release, repaint, refresh }
     }
 
-    const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText }
+    const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
     return {

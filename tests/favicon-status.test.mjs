@@ -357,3 +357,30 @@ test('failureText names known codes, falls back to the raw code', () => {
   assert.equal(failureText('ACCOUNT_SIGNED_OUT', t), 'signed out mid-turn')
   assert.equal(failureText('RATE_LIMIT', t), 'failed (RATE_LIMIT)')
 })
+
+test('failedRows marks exactly the broken rows', () => {
+  const { failedRows } = internals
+  const l = list(
+    [row('a'), row('b'), row('c'), row('child', { origin: 'subagent', parentId: 'a' }), row('blank', { blank: true })],
+    { a: { seq: 2, code: 'E' }, b: { seq: 5, code: 'INTERRUPTED' }, c: null, child: { seq: 1, code: 'E' }, blank: { seq: 1, code: 'E' } },
+  )
+  const statuses = new Map([['b', st({ running: true })]])
+
+  const marks = failedRows(l, statuses, { a: 2 })
+  assert.deepEqual([...marks.keys()], [], 'acked, running, clean, child and blank rows are unmarked')
+
+  const fresh = failedRows(l, statuses, {})
+  assert.deepEqual([...fresh.keys()], ['a'], 'b still excluded while its retry runs')
+  assert.deepEqual(fresh.get('a'), { seq: 2, code: 'E' })
+
+  statuses.set('b', st())
+  assert.deepEqual([...failedRows(l, statuses, {}).keys()], ['a', 'b'])
+
+  assert.equal(failedRows(l, statuses, {}, new Set(['a'])).has('a'), false, 'archived rows are unmarked')
+})
+
+test('a row without a projection value is not marked and does not throw', () => {
+  const { failedRows } = internals
+  const l = { phase: 'ready', ids: ['a'], byId: { a: row('a') } }
+  assert.equal(failedRows(l, new Map(), {}).size, 0)
+})
