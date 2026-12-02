@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Trạng thái tab",
-    "description": "Hiển thị trạng thái Session trên tab trình duyệt. Favicon chuyển đỏ khi lượt bị lỗi, vàng khi Session chờ bạn trả lời hoặc phê duyệt, xanh lá khi Session hoàn tất lúc bạn ở nơi khác, và hiện vòng xoay khi Session đang chạy. Tiêu đề trang có tiền tố tương ứng như “⚠ 2 Chờ bạn ·”. Mở Session sẽ xóa huy hiệu. Dòng trong danh sách phiên cũng hiện chấm đỏ, rê chuột để xem lý do.",
+    "description": "Hiển thị trạng thái Session trên tab trình duyệt. Favicon chuyển đỏ khi lượt bị lỗi, vàng khi Session chờ bạn trả lời hoặc phê duyệt, xanh lá khi Session hoàn tất lúc bạn ở nơi khác, và hiện vòng xoay khi Session đang chạy. Tiêu đề trang có tiền tố tương ứng như “⚠ 2 Chờ bạn ·”. Mở Session sẽ xóa huy hiệu. Dòng của phiên bị lỗi hiện dấu ! màu đỏ, rê chuột để xem lý do, và nút thu gọn thanh bên hiện số phiên lỗi bạn chưa mở.",
     "detail": "docs/DETAIL.md"
   }
 }

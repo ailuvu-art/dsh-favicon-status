@@ -4,7 +4,7 @@ Shows [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Sessio
 
 - **Favicon badge**: a coloured dot on the tab icon, or a spinning ring while Sessions run.
 - **Title prefix**: a short status in front of the page title, such as `⚠ 2 Waiting · `.
-- **Row marker**: a red dot on the broken Session's sidebar row, with the reason on hover.
+- **Row marker**: a red **!** after the broken Session's row, with the reason on hover and a failure count on the sidebar toggle.
 
 It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-status), which crashes on DSH 0.2.x, and adds a red "broken" state.
 
@@ -21,9 +21,9 @@ It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-stat
 - **Priority:** red > yellow > green > running > idle. The most urgent state wins.
 - **Counts:** the title always shows how many Sessions are in the winning state. The favicon dot shows a number only when there are several (up to `9+`).
 - **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do. The red row dot clears with them, because both read the same acknowledgement.
-- **Row dot vs. spinner:** a Session that is running again shows its spinner instead; the red dot and the hover reason both disappear with the marker until the new turn fails too.
-- **Row dot vs. amber dot:** the sidebar gives the leading cell to the row's own status first, so a failed Session that is also waiting on you keeps its amber dot and shows the failure reason on hover.
-- **Row dot vs. core's own dot:** DSH puts its status dot in that cell before this plugin's seat is considered. From DSH 0.2.3 a failed-but-unread row already shows a red dot of its own; on 0.2.2-rc.3 that row shows core's green "done" dot instead, so the hover card is the reliable place to read the failure there.
+- **Row marker vs. spinner:** a Session that is running again shows its spinner instead; the **!** and the hover reason both disappear with the marker until the new turn fails too.
+- **Row marker vs. core's dot:** the leading cell belongs to DSH's own status dot, and a failed-but-unread row may already show core's red dot there. This plugin's **!** sits after the row's time label instead, because core mounts no decoration in a cell its own dot occupies — that is why the mark is durable even when core's record no longer reports the failure.
+- **Failure count:** the sidebar toggle carries the number of unacknowledged failures, so the count is visible inside the page and not only on the tab icon.
 - **Main Sessions only:** only top-level Sessions you started count. Subagent and side-conversation Sessions never show red, yellow or green on their own — a failed subagent does not turn the tab red. A running subagent still keeps its parent's spinner going.
 
 The DSH title (`<session> — DeepSeek Harness`) is kept; the prefix is layered in front of it.
@@ -90,7 +90,7 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
 - **Browser** ([`client.js`](client.js)) reads the same session list and session status the sidebar uses, picks the state, and:
   - replaces the favicon `<link>` with a canvas-drawn PNG, putting the original links back when idle;
   - adds the title prefix and re-applies it, via a `MutationObserver`, whenever something else rewrites the title.
-  - **Row marker**: the browser half also derives a failed-Session map on every update and publishes it to two sidebar seats, `sidebar.session.row.leading` (red dot) and `sidebar.session.row.hover` (`Failed — <reason>`). Only main, non-archived, non-running Sessions whose failure is newer than the acknowledgement carry a mark.
+  - **Row marker**: the browser half also derives a failed-Session map on every update and publishes it to three seats — `sidebar.session.row.trailing` (red **!**), `sidebar.session.row.hover` (`Failed — <reason>`), and `sidebar.toggle.badge` (the count). Only main, non-archived, non-running Sessions whose failure is newer than the acknowledgement carry a mark.
 - **Red acknowledgement** is stored per browser in `localStorage` under `dsh-favicon-status.ack.v1`. The first time the plugin runs, failures that already exist count as seen, so the tab does not start out red.
 
 ## Troubleshooting

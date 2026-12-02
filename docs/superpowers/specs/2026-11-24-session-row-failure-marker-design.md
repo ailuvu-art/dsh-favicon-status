@@ -115,3 +115,22 @@ contract.
 - Manual: break a turn (or replay a recorded one), confirm the dot appears in the
   sidebar within a second, open the Session, confirm dot and favicon clear together,
   reload the page and confirm a still-unacknowledged failure returns.
+
+## Amendment 2026-12-02 — the marker never appeared
+
+Root cause (confirmed against core's row derivation): a turn that breaks leaves the
+Session *completed-unread*, so core's `sessionStatuses` ranks `completed` above idle,
+paints its own green finished dot in the leading cell, and never mounts the leading
+seat. The red dot was therefore invisible for exactly the case it existed for, and the
+green dot clears only when the Session is opened, which acknowledges the failure at
+the same moment.
+
+Rulings:
+
+- The marker moves to **`sidebar.session.row.trailing`** as a non-interactive icon
+  (visible at rest, hidden while the row is hovered, when the hover card's reason line
+  takes over). The leading seat is removed.
+- A count of unacknowledged failures is added at **`sidebar.toggle.badge`**, so the
+  number is visible inside the page while the tab is focused.
+- Recolouring the row title and filtering the list stay **non-goals**: plugins receive
+  no title hook and no list-level view control. Both belong in DSH core.

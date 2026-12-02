@@ -1,6 +1,6 @@
 {
   "name": "dsh-favicon-status",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Mirrors DeepSeek Harness Session status onto the browser tab: favicon badge (red broken, yellow waiting, green done, spinner running) and a title prefix.",
   "type": "module",
   "license": "MIT",
