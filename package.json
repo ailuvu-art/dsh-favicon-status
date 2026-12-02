@@ -4,25 +4,31 @@
   "description": "Mirrors DeepSeek Harness Session status onto the browser tab: favicon badge (red broken, yellow waiting, green done, spinner running) and a title prefix.",
   "type": "module",
   "license": "MIT",
+  "author": "ailuvu-art",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "LICENSE",
     "README.md",
     "client.js",
     "cordis.patch.yml",
-    "docs",
+    "docs/DETAIL.md",
+    "docs/preview.svg",
     "icon.svg",
     "index.js",
     "locale/*.json"
   ],
   "scripts": {
     "check": "node --check index.js && node --check client.js",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "market:build": "node scripts/market-index.mjs",
+    "market:validate": "node scripts/market-index.mjs --validate",
+    "prepublishOnly": "npm run check && npm test"
   },
   "dsh": {
     "bundle": {
@@ -58,5 +64,8 @@
     "dsh-plugin",
     "favicon",
     "tab-status"
-  ]
+  ],
+  "devDependencies": {
+    "@deepseek-ai/dsh-plugin-market-index": "0.2.3-alpha.3"
+  }
 }

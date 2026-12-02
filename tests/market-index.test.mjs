@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { marketInstallTarget, parseMarketIndex } from '@deepseek-ai/dsh-plugin-market-index'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const script = join(root, 'scripts/market-index.mjs')
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const document = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8'))
+const index = parseMarketIndex(document, 'https://raw.githubusercontent.com/ailuvu-art/dsh-favicon-status/main/index.json')
+
+/** Run the generator with arguments and capture its result. */
+function market(...args) {
+  return spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8' })
+}
+
+test('committed index lists a valid version for this package', () => {
+  const plugin = index.plugins.find(candidate => candidate.name === pkg.name)
+  assert.ok(plugin, `index lists ${pkg.name}`)
+  assert.ok(plugin.versions.length > 0, 'index lists at least one version')
+  const current = plugin.versions.find(candidate => candidate.version === pkg.version)
+  if (current) assert.equal(current.engines.dsh, pkg.dsh.engines.dsh)
+  const tags = document.plugins[0]?.['dist-tags'] ?? {}
+  assert.ok(Object.values(tags).includes(plugin.versions[0].version))
+})
+
+test('the listed source has a derivable, pinned install spec', () => {
+  const plugin = index.plugins.find(candidate => candidate.name === pkg.name)
+  const version = plugin.versions[0]
+  const target = marketInstallTarget(plugin.name, version)
+  if (version.source.type === 'git') {
+    assert.match(version.source.commit, /^[0-9a-f]{40}$/)
+    assert.equal(target.spec, `git+${version.source.url}.git#${version.source.commit}`)
+    const seconds = Number(execFileSync('git', ['show', '-s', '--format=%ct', version.source.commit], {
+      cwd: root,
+      encoding: 'utf8',
+    }).trim())
+    assert.equal(version.publishTimestamp, seconds)
+  } else {
+    assert.equal(version.source.type, 'npm')
+    assert.equal(target.spec, `${plugin.name}@${version.version}`)
+    if (version.source.registry) assert.equal(target.registry, version.source.registry)
+    assert.ok(Number.isSafeInteger(version.publishTimestamp) && version.publishTimestamp > 0)
+  }
+})
+
+test('validate accepts the committed index, and --release accepts a current version', t => {
+  const result = market('--validate')
+  assert.equal(result.status, 0, result.stderr || result.stdout)
+  const plugin = index.plugins.find(candidate => candidate.name === pkg.name)
+  if (!plugin.versions.some(candidate => candidate.version === pkg.version)) {
+    t.skip('version bump is not indexed yet; the Release workflow validates it after publishing')
+    return
+  }
+  const release = market('--validate', '--release')
+  assert.equal(release.status, 0, release.stderr || release.stdout)
+})
+
+test('rejects an abbreviated commit instead of pinning it', () => {
+  const result = market('--commit', 'deadbeef')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /40-character/)
+})
+
+test('--release requires --validate', () => {
+  const result = market('--release')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /requires --validate/)
+})

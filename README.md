@@ -35,6 +35,21 @@ The DSH title (`<session> — DeepSeek Harness`) is kept; the prefix is layered 
 
 ## Install
 
+### From the DSH marketplace (Discover)
+
+This repository is also its own plugin index. In the DSH Web UI:
+
+1. Open **Plugins** → **Discover** → **Add index source**.
+2. Enter `https://github.com/ailuvu-art/dsh-favicon-status`
+   (or the raw address `https://raw.githubusercontent.com/ailuvu-art/dsh-favicon-status/main/index.json`).
+3. Open **Tab status** and choose **Install**.
+
+If **Discover** is missing, turn on **Plugins** → **Experimental plugins** → **Custom plugin indexes** first.
+
+The index pins an exact commit, so **Discover** can offer **Update** after a new release moves the pin.
+
+### Direct install
+
 From the DSH Web UI: **Plugins** → **Add plugin**, then enter `github:ailuvu-art/dsh-favicon-status`.
 
 From the command line:
@@ -88,11 +103,25 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
 ## Develop
 
 ```sh
+npm install     # dev dependency: the official market-index validator
 npm run check   # syntax check both halves
 npm test        # projection fold and state derivation (Node test runner)
+npm run market:build     # rewrite index.json pinned to HEAD
+npm run market:validate  # validate the committed index.json
 ```
 
 There is no build step: `index.js` and `client.js` are the files DSH loads. To try local changes, install the checkout directory from **Plugins** → **Add plugin**. A linked install picks up `client.js` edits after a page refresh; `index.js` edits need a `dsh web` restart.
+
+### Marketplace packaging
+
+`index.json` is a [plugin market index](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/util/plugin-market-index/README.md) (format 1) generated from `package.json`, `locale/*.json`, and `icon.svg`. It ships one version pinned to a Git commit, so installing needs no npm publish.
+
+- `npm run market:build` pins the current `HEAD`; pass `-- --commit <sha>` to pin another commit.
+- `npm run market:build -- --npm` records the version published on npm instead, with its registry publish time.
+- `npm run market:validate` checks `index.json` against the manifest and the format before a release.
+- `npm run market:validate -- --release` also requires the index to list the current package version.
+
+The **Release** workflow runs on a `v*` tag: it checks, tests, publishes to npm when `NPM_TOKEN` is configured, regenerates `index.json` (npm source when published, otherwise the tagged commit), validates it, commits it to `main`, packs the tarball, and creates the GitHub release. A push to `main` re-pins a Git-sourced index to that commit while the version still matches the release. The **CI** workflow runs the same checks on pull requests.
 
 ## License
 
