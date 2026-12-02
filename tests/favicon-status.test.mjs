@@ -460,10 +460,10 @@ test('plugin registers both row seats with their locale words', () => {
   try {
     plugin.apply(ctx)
     mounted = registered.map(entry => entry.options.name)
-    assert.equal(registered.length, 2, 'both seats are mounted')
+    assert.equal(registered.length, 3, 'all three seats are mounted')
     for (const fn of cleanups) fn()
-    assert.equal(registered.length, 0, 'teardown unregisters both seats')
-    assert.deepEqual(mounted.sort(), ['sidebar.session.row.hover', 'sidebar.session.row.leading'])
+    assert.equal(registered.length, 0, 'teardown unregisters every seat')
+    assert.deepEqual(mounted.sort(), ['sidebar.session.row.hover', 'sidebar.session.row.trailing', 'sidebar.toggle.badge'])
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
@@ -474,8 +474,8 @@ test('plugin registers both row seats with their locale words', () => {
 
   assert.equal(localeRegistered, 'dsh-favicon-status')
   assert.ok(Array.isArray(mounted), 'mounted seats were observed before teardown')
-  assert.equal(injectedSeat, 'sidebar.session.row.hover', 'the last seat injected is the hover card')
-  for (const words of ['failed.unknown', 'failed.interrupted', 'failed.signedOut', 'failed.generic', 'failed.aria']) {
+  assert.equal(injectedSeat, 'sidebar.toggle.badge', 'the last seat injected is the toggle badge')
+  for (const words of ['failed.unknown', 'failed.interrupted', 'failed.signedOut', 'failed.generic', 'failed.aria', 'failed.badge']) {
     for (const language of ['en', 'vi', 'zh-CN']) {
       assert.equal(typeof registeredWords[language][words], 'string', `${language} ${words}`)
     }
@@ -551,7 +551,7 @@ test('opening a failed Session clears row marks and the favicon in the same upda
     for (const fn of sync) fn()
     // The sidebar seat is the only supported reader of the marks; the props it
     // receives carry the store the favicon publishes into.
-    const rowMarks = seats.get('dsh-favicon-status-failed-dot')({}).props.marks
+    const rowMarks = seats.get('dsh-favicon-status-failed-icon')({}).props.marks
     assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the failure is announced first')
     assert.equal(rowMarks.getSnapshot().has('a'), true, 'the row is marked first')
     assert.equal(faviconLink()?.href, 'data:image/png;base64,AAAA', 'the favicon paints the failure first')
@@ -706,6 +706,81 @@ test('a seat registration failure disposes what was already mounted and keeps th
     for (const fn of sync) fn()
     assert.ok(disposed >= 1, 'the seat mounted before the failure is released')
     assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the core status still runs')
+  } finally {
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
+})
+
+// ---------- Row marker placement (2026-12-02 amendment) ----------
+
+test('a failed row that core also calls completed-unread still carries a mark', () => {
+  const { failedRows } = internals
+  const l = list([row('a')], { a: { seq: 4, code: 'E' } })
+  const statuses = new Map([['a', st({ completionUnread: true })]])
+  assert.deepEqual([...failedRows(l, statuses, {}).keys()], ['a'],
+    'core paints its own finished dot in the leading cell, so the mark must not depend on that cell being idle')
+})
+
+test('badgeText shows every count, hiding only zero', () => {
+  const { badgeText } = internals
+  assert.equal(badgeText(0), '')
+  assert.equal(badgeText(1), '1', 'one failure is still worth showing in the page')
+  assert.equal(badgeText(9), '9')
+  assert.equal(badgeText(12), '9+')
+})
+
+test('seats are registered where core leaves room: trailing, hover, toggle badge', () => {
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  const storage = new Map([['dsh-favicon-status.ack.v1', JSON.stringify({})]])
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => { storage.set(k, v) } },
+  })
+  globalThis.document = {
+    title: 'Home — DeepSeek Harness',
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: tag => tag === 'link'
+      ? { id: '', rel: '', type: '', href: '', remove() {} }
+      : { width: 0, height: 0, getContext: () => null },
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const store = {
+    getSnapshot: () => ({ phase: 'ready', ids: [], byId: {}, projectionsBySession: {} }),
+    subscribe: () => () => {},
+  }
+  const requested = []
+  const registered = []
+  const ctx = {
+    sessions: { list: store },
+    uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+    workspaces: { list: store },
+    locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
+    effect: fn => { fn() },
+    on: () => () => {},
+    slots: {
+      inject: (seat, fn) => { requested.push(seat); return fn() },
+      register: spec => { registered.push(spec.name); return () => {} },
+    },
+  }
+  try {
+    plugin.apply(ctx)
+    assert.deepEqual(registered, [
+      'sidebar.session.row.trailing',
+      'sidebar.session.row.hover',
+      'sidebar.toggle.badge',
+    ])
+    assert.equal(requested.includes('sidebar.session.row.leading'), false,
+      'the leading cell belongs to core status dots and cannot carry the mark')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
