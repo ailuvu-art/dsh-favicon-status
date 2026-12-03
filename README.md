@@ -4,9 +4,11 @@ Shows [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Sessio
 
 - **Favicon badge**: a coloured dot on the tab icon, or a spinning ring while Sessions run.
 - **Title prefix**: a short status in front of the page title, such as `⚠ 2 Waiting · `.
-- **Row marker**: a red dot on the broken Session's sidebar row, with the reason on hover.
+- **Row marker**: a red **!** after the broken Session's row, with the reason on hover.
 
 It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-status), which crashes on DSH 0.2.x, and adds a red "broken" state.
+
+Version history, including every fix, lives in [CHANGELOG.md](CHANGELOG.md).
 
 ## States
 
@@ -20,17 +22,17 @@ It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-stat
 
 - **Priority:** red > yellow > green > running > idle. The most urgent state wins.
 - **Counts:** the title always shows how many Sessions are in the winning state. The favicon dot shows a number only when there are several (up to `9+`).
-- **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do. The red row dot clears with them, because both read the same acknowledgement.
-- **Row dot vs. spinner:** a Session that is running again shows its spinner instead; the red dot and the hover reason both disappear with the marker until the new turn fails too.
-- **Row dot vs. amber dot:** the sidebar gives the leading cell to the row's own status first, so a failed Session that is also waiting on you keeps its amber dot and shows the failure reason on hover.
-- **Row dot vs. core's own dot:** DSH puts its status dot in that cell before this plugin's seat is considered. From DSH 0.2.3 a failed-but-unread row already shows a red dot of its own; on 0.2.2-rc.3 that row shows core's green "done" dot instead, so the hover card is the reliable place to read the failure there.
+- **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do. The red **!** clears with them, because both read the same acknowledgement.
+- **Row marker vs. spinner:** a Session that is running again shows its spinner instead; the **!** and the hover reason both disappear with the marker until the new turn fails too.
+- **Reason on hover only:** the hover card is the only place the failure reason is written out. It is also on the marker's accessible name, so screen readers get it without hovering; keyboard focus and touch do not open the card.
+- **Row marker vs. core's dot:** the leading cell belongs to DSH's own status dot, and a failed-but-unread row may already show core's red dot there. This plugin's **!** sits after the row's time label instead, because core mounts no decoration in a cell its own dot occupies — that is why the mark is durable even when core's record no longer reports the failure.
 - **Main Sessions only:** only top-level Sessions you started count. Subagent and side-conversation Sessions never show red, yellow or green on their own — a failed subagent does not turn the tab red. A running subagent still keeps its parent's spinner going.
 
 The DSH title (`<session> — DeepSeek Harness`) is kept; the prefix is layered in front of it.
 
 ## Requirements
 
-- DeepSeek Harness **0.2.2-rc.3 or later**, Web UI. The row dot is a bonus on top of whatever core already paints in that cell; the hover reason works on every supported version.
+- DeepSeek Harness **0.2.2-rc.3 or later**, Web UI. The **!** marker is a bonus surface: if a future DSH stops offering the row seats, the favicon and title keep working.
 - A browser that shows favicons in the tab bar. Some browsers hide favicons for pinned or grouped tabs.
 
 ## Install
@@ -90,14 +92,14 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
 - **Browser** ([`client.js`](client.js)) reads the same session list and session status the sidebar uses, picks the state, and:
   - replaces the favicon `<link>` with a canvas-drawn PNG, putting the original links back when idle;
   - adds the title prefix and re-applies it, via a `MutationObserver`, whenever something else rewrites the title.
-  - **Row marker**: the browser half also derives a failed-Session map on every update and publishes it to two sidebar seats, `sidebar.session.row.leading` (red dot) and `sidebar.session.row.hover` (`Failed — <reason>`). Only main, non-archived, non-running Sessions whose failure is newer than the acknowledgement carry a mark.
+  - **Row marker**: the browser half also derives a failed-Session map on every update and publishes it to two seats — `sidebar.session.row.trailing` (red **!**) and `sidebar.session.row.hover` (`Failed — <reason>`). Only main, non-archived, non-running Sessions whose failure is newer than the acknowledgement carry a mark. Each seat mounts on its own: one that is unavailable is logged and skipped, and the favicon and title keep working.
 - **Red acknowledgement** is stored per browser in `localStorage` under `dsh-favicon-status.ack.v1`. The first time the plugin runs, failures that already exist count as seen, so the tab does not start out red.
 
 ## Troubleshooting
 
 - **No change at all:** hard-refresh the tab (Ctrl+Shift+R / Cmd+Shift+R). In **Plugins**, check that the `favicon-status` row is on. Then look in the browser console for `dsh-favicon-status` or `slot entry crashed` errors.
-- **No red dot on the row but the hover says failed:** the row's own status owns that cell — an approval request, an unread completion, or core's own error dot takes it. Open the hover card, or the Session.
-- **The red dot never clears:** open the broken Session in the main view. To reset everything, run `localStorage.removeItem('dsh-favicon-status.ack.v1')` in the console and refresh.
+- **No ! on a failed row:** only Sessions whose latest turn broke, that you have not opened since, are marked — and the marker disappears while you hover the row, because the hover card carries `Failed — <reason>`. If the page has a `dsh-favicon-status seat` warning in the console, that seat was rejected (for example because another plugin occupies it); a seat a composition simply does not declare is skipped silently. The favicon and title carry on either way.
+- **The ! never clears:** open the broken Session in the main view. To reset everything, run `localStorage.removeItem('dsh-favicon-status.ack.v1')` in the console and refresh.
 - **The favicon flickers between two icons:** another plugin also rewrites the favicon. Turn it off.
 
 ## Develop

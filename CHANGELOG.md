@@ -1,0 +1,43 @@
+# Changelog
+
+Notable changes to **dsh-favicon-status**. Versions match `package.json`; the page you
+are reading ships with the bundle, so a fix listed here is present in every install that
+took that version or later.
+
+## 0.3.2 — 2026-12-03
+
+### Fixed
+
+- **The failed-Session marker is visible again.** It was registered in the row's leading
+  cell, which DSH gives to its own status dot: a turn that breaks leaves the Session
+  completed-unread, core paints its dot there and never mounts a plugin decoration, so the
+  mark was missing for exactly the case it exists for. It now sits after the row's time
+  label as a red `!`, with `Failed — <reason>` in the row's hover card.
+- **One unavailable seat no longer removes the others.** Every row seat mounts on its own:
+  a rejected registration is logged and skipped, and the seats that did mount — plus the
+  favicon and title — keep working.
+
+### Changed
+
+- The sidebar count that 0.3.2 development briefly carried is withdrawn: `sidebar.toggle.badge`
+  is a single seat DSH already occupies, and it renders only on the collapsed rail. The
+  count stays in the favicon dot and the title prefix.
+- README, the plugin detail page and both locale descriptions describe the trailing-cell
+  design; `package-lock.json` matches the published version.
+
+## 0.3.1 — 2026-12-02
+
+### Fixed
+
+- The browser half no longer returns a value from `apply()`. Cordis read that value as a
+  lifecycle effect and rejected the whole client half with `TypeError: Invalid effect`,
+  which surfaced in the console as the plugin failing to apply.
+
+## 0.3.0 — 2026-12-02
+
+### Changed
+
+- Injects the separate `uiSession.sessionStatus` service introduced in DSH 0.2.3, so the
+  status table keeps updating on newer Hosts.
+- Only main Sessions set the tab state; a subagent or side-conversation Session no longer
+  does so on its own, and the live status is read from main Sessions only.

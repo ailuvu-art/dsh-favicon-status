@@ -488,16 +488,42 @@ window.__ModuleLoader__.load({
         })
       }
 
-      /** Red dot in the row's leading cell; the row's own status dot wins that cell. */
-      function FailedRowDot({ sessionId, marks, t }) {
+      /** Round "!" glyph: the mark says failure without relying on colour alone. */
+      function alertIcon(size) {
+        return h('span', {
+          'aria-hidden': true,
+          style: {
+            flex: 'none',
+            width: `${size}px`,
+            height: `${size}px`,
+            borderRadius: '50%',
+            background: errorColor,
+            color: '#ffffff',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: `${size - 5}px`,
+            fontWeight: 700,
+            lineHeight: 1,
+          },
+        }, '!')
+      }
+
+      /**
+       * Failed mark after the row's time label. The leading cell belongs to the
+       * row's own status dot, which core paints for a finished-unread turn, so
+       * it cannot carry this mark; this seat is visible at rest, and the hover
+       * card's reason line takes over while the row is hovered.
+       */
+      function FailedRowIcon({ sessionId, marks, t }) {
         const mark = useMark(marks, sessionId)
         if (mark === undefined) return null
+        const reason = failureText(mark.code, t)
         return h('span', {
           role: 'img',
-          'aria-label': t('failed.aria', { reason: failureText(mark.code, t) }),
-          title: failureText(mark.code, t),
-          style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
-        }, dot(10))
+          'aria-label': t('failed.aria', { reason }),
+          style: { display: 'inline-flex', alignItems: 'center', pointerEvents: 'none' },
+        }, alertIcon(14))
       }
 
       /** `Failed — <reason>` line inside the row's hover card. */
@@ -516,7 +542,7 @@ window.__ModuleLoader__.load({
         }, h('span', { style: { display: 'flex', marginTop: '3px' } }, dot(8)), h('span', null, t('red'), ' \u2014 ', failureText(mark.code, t)))
       }
 
-      return { FailedRowDot, FailedRowReason }
+      return { FailedRowIcon, FailedRowReason }
     }
 
     const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows, createRowMarks }
@@ -564,7 +590,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(NS, WORDS), 'dsh-favicon-status.locale')
         // Seats are a bonus surface: neither a loader without React nor a
         // missing seat may take the favicon and title down with it, so setup
-        // stays in its own effect and every partial mount is released.
+        // lives in its own effect and a seat that fails is skipped alone.
         ctx.effect(() => {
           const offs = []
           const release = () => {
@@ -576,10 +602,10 @@ window.__ModuleLoader__.load({
           try {
             const React = require?.('react')
             if (ctx.slots === undefined) return release
-            const { FailedRowDot, FailedRowReason } = createFailedSeat(React)
+            const { FailedRowIcon, FailedRowReason } = createFailedSeat(React)
             // The owner may re-run the registration callback later, so the
-            // callback itself stays guarded too (a throw there would surface
-            // as an uncaught error outside this effect).
+            // callback stays guarded too: a throw while building the element
+            // would surface outside the slot boundary that catches render errors.
             const guard = Component => props => {
               try {
                 return React.createElement(Component, { ...props, marks: rowMarks, t })
@@ -588,11 +614,18 @@ window.__ModuleLoader__.load({
                 return null
               }
             }
+            // Each seat stands alone: a seat another plugin already occupies, or
+            // one an older composition does not declare, must not take the seats
+            // that did mount (or the favicon) down with it.
             const mount = (seat, id, Component) => {
-              const off = ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, id, order: 500 }, Component))
-              if (typeof off === 'function') offs.push(off)
+              try {
+                const off = ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, id, order: 500 }, Component))
+                if (typeof off === 'function') offs.push(off)
+              } catch (error) {
+                console.warn(`[dsh-favicon-status] seat "${seat}" unavailable:`, error)
+              }
             }
-            mount('sidebar.session.row.leading', 'dsh-favicon-status-failed-dot', guard(FailedRowDot))
+            mount('sidebar.session.row.trailing', 'dsh-favicon-status-failed-icon', guard(FailedRowIcon))
             mount('sidebar.session.row.hover', 'dsh-favicon-status-failed-reason', guard(FailedRowReason))
           } catch (error) {
             console.warn('[dsh-favicon-status] row seats unavailable:', error)
