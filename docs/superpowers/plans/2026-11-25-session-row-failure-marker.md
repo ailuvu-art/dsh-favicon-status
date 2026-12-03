@@ -3,7 +3,8 @@
 > **Superseded in part (2026-12-02):** tasks 4 and 5 below place the mark in
 > `sidebar.session.row.leading` and describe the leading cell. The 2026-12-02
 > amendment in the spec moved the mark to `sidebar.session.row.trailing` after core's
-> own dot was found to occupy the leading cell. The spec amendment is authoritative.
+> own dot was found to occupy the leading cell. This includes the architecture line at
+> the top of this plan. The spec amendment is authoritative.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

@@ -205,7 +205,6 @@ window.__ModuleLoader__.load({
       return n > 9 ? '9+' : n > 1 ? String(n) : ''
     }
 
-
     /**
      * Title prefix, e.g. `⚠ 2 Waiting · `. A single running Session writes no number.
      * @param summary - result of summarize.
@@ -591,7 +590,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(NS, WORDS), 'dsh-favicon-status.locale')
         // Seats are a bonus surface: neither a loader without React nor a
         // missing seat may take the favicon and title down with it, so setup
-        // stays in its own effect and every partial mount is released.
+        // lives in its own effect and a seat that fails is skipped alone.
         ctx.effect(() => {
           const offs = []
           const release = () => {
@@ -605,8 +604,8 @@ window.__ModuleLoader__.load({
             if (ctx.slots === undefined) return release
             const { FailedRowIcon, FailedRowReason } = createFailedSeat(React)
             // The owner may re-run the registration callback later, so the
-            // callback itself stays guarded too (a throw there would surface
-            // as an uncaught error outside this effect).
+            // callback stays guarded too: a throw while building the element
+            // would surface outside the slot boundary that catches render errors.
             const guard = Component => props => {
               try {
                 return React.createElement(Component, { ...props, marks: rowMarks, t })

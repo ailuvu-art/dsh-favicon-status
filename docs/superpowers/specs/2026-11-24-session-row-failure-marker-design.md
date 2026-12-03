@@ -141,6 +141,10 @@ Rulings:
   no title hook and no list-level view control. Both belong in DSH core.
 
 Verification note (2026-12-02): the seats are mounted independently — a seat another
-plugin already occupies, or one an older composition does not declare, is logged and
-skipped instead of tearing down the seats that did mount. Tests cover both the
-trailing-seat failure and the occupied-single-seat case.
+plugin already occupies, or one an older composition does not declare, is skipped
+instead of tearing down the seats that did mount. Tests cover an unavailable seat
+(injection throws, as a rejected registration does) and assert that neither
+`sidebar.session.row.leading` nor `sidebar.toggle.badge` is ever requested, so the
+withdrawn seat cannot come back unnoticed. The single-seat collision itself is a
+property of core's registry, not of this plugin, and is asserted by reading the
+contract rather than by the fake registry.
