@@ -8,6 +8,8 @@ Shows [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Sessio
 
 It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-status), which crashes on DSH 0.2.x, and adds a red "broken" state.
 
+Version history, including every fix, lives in [CHANGELOG.md](CHANGELOG.md).
+
 ## States
 
 | Favicon | Title prefix | When |
