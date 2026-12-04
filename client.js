@@ -28,11 +28,14 @@ window.__ModuleLoader__.load({
       { key: 'badge', label: 'settings.badge', hint: 'settings.badge.hint' },
       { key: 'title', label: 'settings.title', hint: 'settings.title.hint' },
       { key: 'rowMark', label: 'settings.rowMark', hint: 'settings.rowMark.hint' },
+      { key: 'failedList', label: 'settings.failedList', hint: 'settings.failedList.hint' },
     ]
     /** Every feature on, so an untouched install behaves exactly as before. */
     const DEFAULT_SETTINGS = Object.fromEntries(FEATURES.map(feature => [feature.key, true]))
     /** Published when the row mark is switched off, so no seat renders a mark. */
     const NO_MARKS = new Map()
+    /** Published when the failed list is switched off or empty. */
+    const NO_ENTRIES = []
     /** Theme token and fallback per state. */
     const COLORS = {
       red: ['--dsw-alias-state-error-primary', '#e5484d'],
@@ -58,6 +61,11 @@ window.__ModuleLoader__.load({
         'settings.title.hint': 'Status before the page title, such as \u201c\u26a0 2 Waiting \u00b7\u201d.',
         'settings.rowMark': 'Failed row mark',
         'settings.rowMark.hint': 'Red ! after a broken Session, with the reason on hover.',
+        'settings.failedList': 'Failed list',
+        'settings.failedList.hint': 'A count beside Settings; open it to jump to the broken Sessions.',
+        'failedList.title': 'Failed sessions',
+        'failedList.aria': 'Failed sessions: {n}',
+        'failedList.now': 'now',
         'settings.reset': 'Reset to defaults',
       },
       vi: {
@@ -75,6 +83,11 @@ window.__ModuleLoader__.load({
         'settings.title.hint': 'Trạng thái trước tiêu đề trang, ví dụ \u201c\u26a0 2 Chờ bạn \u00b7\u201d.',
         'settings.rowMark': 'Dấu hàng lỗi',
         'settings.rowMark.hint': 'Dấu ! đỏ sau phiên bị lỗi, lý do hiện khi rê chuột.',
+        'settings.failedList': 'Danh sách lỗi',
+        'settings.failedList.hint': 'Số phiên lỗi cạnh Cài đặt; mở để mở các phiên bị lỗi.',
+        'failedList.title': 'Phiên bị lỗi',
+        'failedList.aria': 'Phiên bị lỗi: {n}',
+        'failedList.now': 'vừa xong',
         'settings.reset': 'Đặt lại mặc định',
       },
       'zh-CN': {
@@ -92,6 +105,11 @@ window.__ModuleLoader__.load({
         'settings.title.hint': '页面标题前的状态，例如 \u201c\u26a0 2 待处理 \u00b7\u201d。',
         'settings.rowMark': '失败行标记',
         'settings.rowMark.hint': '出错会话后的红色 !，悬停查看原因。',
+        'settings.failedList': '失败列表',
+        'settings.failedList.hint': '在“设置”旁的失败计数，打开可跳到出错的会话。',
+        'failedList.title': '出错的会话',
+        'failedList.aria': '出错的会话：{n}',
+        'failedList.now': '刚刚',
         'settings.reset': '恢复默认',
       },
     }
@@ -236,6 +254,37 @@ window.__ModuleLoader__.load({
       return marks
     }
 
+    /** Compact age of a row, the same shape the sidebar's time column uses. */
+    function relativeTime(updatedAt, now, justNow = 'now') {
+      if (!Number.isFinite(updatedAt)) return ''
+      const minutes = Math.floor(Math.max(0, now - updatedAt) / 60000)
+      if (minutes < 1) return justNow
+      if (minutes < 60) return `${minutes}m`
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return `${hours}h`
+      const days = Math.floor(hours / 24)
+      return days < 7 ? `${days}d` : `${Math.floor(days / 7)}w`
+    }
+
+    /**
+     * The failed map as an ordered list for the footer, newest failure first.
+     * Rows the Host no longer lists are dropped rather than rendered nameless.
+     */
+    function failedEntries(list, marks, now, justNow = 'now') {
+      const out = []
+      for (const [id, mark] of marks) {
+        const row = list.byId?.[id]
+        if (row === undefined) continue
+        out.push({
+          id,
+          title: typeof row.displayTitle === 'string' && row.displayTitle !== '' ? row.displayTitle : id,
+          time: relativeTime(row.updatedAt, now, justNow),
+          seq: mark.seq,
+        })
+      }
+      return out.sort((a, b) => b.seq - a.seq)
+    }
+
     /** Count shown inside the favicon dot; a lone Session or the spinner shows none. */
     function countFor(summary) {
       const n = summary.kind === 'loading' || summary.kind === 'idle' ? 0 : summary.counts[summary.kind]
@@ -283,6 +332,34 @@ window.__ModuleLoader__.load({
         publish(next) {
           if (same(current, next)) return
           current = next
+          for (const fn of listeners) fn()
+        },
+      }
+    }
+
+    /**
+     * Observable list of failed Sessions for the footer entry. Values are
+     * compared field by field so a status tick that changes nothing else does
+     * not re-render the footer.
+     */
+    function createEntryList() {
+      let current = NO_ENTRIES
+      const listeners = new Set()
+      const same = (a, b) => a.length === b.length && a.every((entry, index) => {
+        const other = b[index]
+        return entry.id === other.id && entry.title === other.title
+          && entry.time === other.time && entry.seq === other.seq
+      })
+      return {
+        getSnapshot: () => current,
+        subscribe(fn) {
+          listeners.add(fn)
+          return () => { listeners.delete(fn) }
+        },
+        publish(next) {
+          const value = next.length === 0 ? NO_ENTRIES : next
+          if (same(current, value)) return
+          current = value
           for (const fn of listeners) fn()
         },
       }
@@ -757,9 +834,142 @@ window.__ModuleLoader__.load({
       return { FeatureSettings }
     }
 
+    // ---------- failed-session footer ----------
+
+    /**
+     * The entry beside Settings: a failed count that opens the broken Sessions
+     * themselves. It reads the same failed map as the row marks, so it clears
+     * with them, and the list closes as soon as it is empty.
+     */
+    function createFailedFooter(React) {
+      const h = React.createElement
+      const error = 'var(--dsw-alias-state-error-primary, #e5484d)'
+      const primary = 'var(--dsw-alias-label-primary, #f2f3f5)'
+      const secondary = 'var(--dsw-alias-label-secondary, #c9cdd2)'
+      const tertiary = 'var(--dsw-alias-label-tertiary, #9aa0a6)'
+      const line = 'var(--dsw-alias-border-l2, rgba(128,128,128,.18))'
+      const fill = 'var(--dsw-specific-sidebar-fill, #1b1b1c)'
+
+      function FailedFooter({ failedList, t, open }) {
+        const entries = React.useSyncExternalStore(failedList.subscribe, failedList.getSnapshot, failedList.getSnapshot)
+        const [shown, setShown] = React.useState(false)
+        const [box, setBox] = React.useState(null)
+        const wrap = React.useRef(null)
+        const trigger = React.useRef(null)
+
+        React.useEffect(() => {
+          if (!shown) return undefined
+          const place = () => {
+            const element = trigger.current
+            if (element === null) return
+            const rect = element.getBoundingClientRect()
+            // Fixed coordinates keep the card clear of the sidebar's clipping.
+            setBox({
+              bottom: (globalThis.innerHeight ?? 0) - rect.top + 6,
+              left: Math.max(8, rect.left),
+            })
+          }
+          place()
+          const onKey = event => { if (event.key === 'Escape') setShown(false) }
+          const onPointer = event => {
+            const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+            if (wrap.current !== null && path.includes(wrap.current)) return
+            setShown(false)
+          }
+          document.addEventListener('keydown', onKey)
+          document.addEventListener('pointerdown', onPointer)
+          return () => {
+            document.removeEventListener('keydown', onKey)
+            document.removeEventListener('pointerdown', onPointer)
+          }
+        }, [shown])
+
+        // Nothing to jump to: the entry takes itself away.
+        if (entries.length === 0) return null
+        const label = t('failedList.aria', { n: entries.length })
+        return h('div', { ref: wrap, style: { position: 'relative', display: 'inline-flex' } },
+          h('button', {
+            ref: trigger,
+            type: 'button',
+            'aria-label': label,
+            'aria-haspopup': 'dialog',
+            'aria-expanded': shown,
+            title: label,
+            onClick: () => { setShown(value => !value) },
+            style: {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              height: '24px',
+              padding: '0 8px',
+              borderRadius: '7px',
+              border: `1px solid ${line}`,
+              background: 'transparent',
+              color: secondary,
+              fontSize: '11.5px',
+              lineHeight: 1,
+              cursor: 'pointer',
+              fontVariantNumeric: 'tabular-nums',
+            },
+          },
+          h('span', { 'aria-hidden': true, style: { color: error, fontSize: '10px' } }, '\u2715'),
+          entries.length > 9 ? '9+' : String(entries.length),
+          ),
+          shown && box !== null ? h('div', {
+            role: 'dialog',
+            'aria-label': t('failedList.title'),
+            style: {
+              position: 'fixed',
+              bottom: `${box.bottom}px`,
+              left: `${box.left}px`,
+              width: '264px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              padding: '6px',
+              borderRadius: '10px',
+              background: fill,
+              border: `1px solid ${line}`,
+              boxShadow: '0 18px 40px -18px rgba(0,0,0,.7)',
+              zIndex: 50,
+            },
+          },
+          h('div', {
+            style: { padding: '4px 8px 6px', fontSize: '11px', fontWeight: 600, color: secondary },
+          }, `${t('failedList.title')} \u00b7 ${entries.length}`),
+          entries.map(entry => h('button', {
+            key: entry.id,
+            type: 'button',
+            onClick: () => { setShown(false); open(entry.id) },
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              width: '100%',
+              padding: '7px 8px',
+              border: 0,
+              borderRadius: '7px',
+              background: 'transparent',
+              color: primary,
+              cursor: 'pointer',
+              textAlign: 'left',
+            },
+          },
+          h('span', {
+            style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '12.5px' },
+          }, entry.title),
+          h('span', { style: { flex: 'none', fontSize: '10px', color: tertiary } }, entry.time),
+          )),
+          ) : null,
+        )
+      }
+
+      return { FailedFooter }
+    }
+
     const internals = {
       summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows,
-      createRowMarks, normalizeSettings, createSettings,
+      createRowMarks, createEntryList, failedEntries, relativeTime, normalizeSettings, createSettings,
     }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
@@ -770,11 +980,21 @@ window.__ModuleLoader__.load({
         const painter = createPainter()
         const title = createTitle()
         const rowMarks = createRowMarks()
+        const failedList = createEntryList()
         const settings = createSettings()
         const t = ctx.locale.bind(NS)
         let acks = readAcks()
         let initialized = acks !== null
         if (acks === null) acks = {}
+
+        /** Open a Session from the footer list; the controller is optional. */
+        const openSession = (sessionId) => {
+          try {
+            ctx.get('uiWorkspace')?.openSession?.(sessionId)
+          } catch (error) {
+            console.warn('[dsh-favicon-status] could not open the Session:', error)
+          }
+        }
 
         const update = () => {
           const list = ctx.sessions.list.getSnapshot()
@@ -797,9 +1017,11 @@ window.__ModuleLoader__.load({
             for (const [id, seq] of summary.ack) acks[id] = seq
             writeAcks(acks)
           }
-          // Published after the acknowledgements commit, so the row and the
-          // favicon clear in the same update.
-          rowMarks.publish(flags.rowMark ? failedRows(list, statuses, acks, archivedIds) : NO_MARKS)
+          // Published after the acknowledgements commit, so the row, the footer
+          // list and the favicon clear in the same update.
+          const broken = failedRows(list, statuses, acks, archivedIds)
+          rowMarks.publish(flags.rowMark ? broken : NO_MARKS)
+          failedList.publish(flags.failedList ? failedEntries(list, broken, Date.now(), t('failedList.now')) : NO_ENTRIES)
           // A switched-off surface goes to its idle form: the painter restores
           // the original links and the title drops its prefix.
           painter.show(flags.badge ? summary.kind : 'idle', flags.badge ? countFor(summary) : '')
@@ -823,12 +1045,15 @@ window.__ModuleLoader__.load({
             if (ctx.slots === undefined) return release
             const { FailedRowIcon, FailedRowReason } = createFailedSeat(React)
             const { FeatureSettings } = createSettingsPanel(React)
+            const { FailedFooter } = createFailedFooter(React)
             // The owner may re-run the registration callback later, so the
             // callback stays guarded too: a throw while building the element
             // would surface outside the slot boundary that catches render errors.
             const guard = Component => props => {
               try {
-                return React.createElement(Component, { ...props, marks: rowMarks, settings, t })
+                return React.createElement(Component, {
+                  ...props, marks: rowMarks, failedList, settings, open: openSession, t,
+                })
               } catch (error) {
                 console.warn('[dsh-favicon-status] seat render failed:', error)
                 return null
@@ -857,6 +1082,7 @@ window.__ModuleLoader__.load({
               }
             }
             mount('sidebar.session.row.trailing', 'dsh-favicon-status-failed-icon', guard(FailedRowIcon))
+            mount('sidebar.footer.action', 'dsh-favicon-status-failed-footer', guard(FailedFooter))
             mount('sidebar.session.row.hover', 'dsh-favicon-status-failed-reason', guard(FailedRowReason))
             // Keyed by the bundle's package name: the Plugins page dispatches
             // this exact key on the bundle's own page.

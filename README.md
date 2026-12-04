@@ -5,7 +5,8 @@ Shows [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Sessio
 - **Favicon badge**: a coloured dot on the tab icon, or a spinning ring while Sessions run.
 - **Title prefix**: a short status in front of the page title, such as `⚠ 2 Waiting · `.
 - **Row marker**: a red **!** after the broken Session's row, with the reason on hover.
-- **Settings**: switch any of the three surfaces off from the plugin's page.
+- **Failed list**: a count beside Settings that opens just the broken Sessions.
+- **Settings**: switch any surface off from the plugin's page.
 
 It replaces [`@climber47/dsh-tab-status`](https://github.com/WsTe47/dsh-tab-status), which crashes on DSH 0.2.x, and adds a red "broken" state.
 
@@ -40,8 +41,9 @@ Open **Plugins** → **Tab status**. Under **Features**, each surface has its ow
 | Tab badge | The favicon dot and the spinning ring; the original icon returns. |
 | Title prefix | The text layered in front of the page title. |
 | Failed row mark | The red **!** after a failed Session and its reason in the hover card. |
+| Failed list | The count beside Settings and the list it opens. |
 
-Changes apply immediately and are stored in this browser (`dsh-favicon-status.settings.v1`), beside the acknowledgement. **Reset to defaults** turns all three back on.
+Changes apply immediately and are stored in this browser (`dsh-favicon-status.settings.v1`), beside the acknowledgement. **Reset to defaults** turns them all back on.
 
 The switches are per browser, like the acknowledgements: a second browser keeps its own choice. Switching the mark off does not forget which failures you have seen, so switching it back on shows the same marks it would have shown.
 
@@ -108,6 +110,7 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
   - replaces the favicon `<link>` with a canvas-drawn PNG, putting the original links back when idle;
   - adds the title prefix and re-applies it, via a `MutationObserver`, whenever something else rewrites the title.
   - **Row marker**: the browser half also derives a failed-Session map on every update and publishes it to two seats — `sidebar.session.row.trailing` (red **!**) and `sidebar.session.row.hover` (`Failed — <reason>`). Only main, non-archived, non-running Sessions whose failure is newer than the acknowledgement carry a mark. Each seat mounts on its own: one that is unavailable is logged and skipped, and the favicon and title keep working.
+- **Failed list**: the browser half registers one more seat, `sidebar.footer.action`, beside Settings. It renders a count of the same failed map and, on click, a small list of those Sessions; choosing one opens it through the workspace controller and the mark clears as always.
 - **Red acknowledgement** is stored per browser in `localStorage` under `dsh-favicon-status.ack.v1`. The first time the plugin runs, failures that already exist count as seen, so the tab does not start out red.
 - **Settings** are read from `localStorage` under `dsh-favicon-status.settings.v1` when the plugin starts. The **Features** panel on the plugin's page writes them, and the same update repaints the tab, so nothing waits for a reload.
 
