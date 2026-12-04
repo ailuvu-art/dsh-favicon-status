@@ -36,16 +36,16 @@
         ]
       },
       "dist-tags": {
-        "latest": "0.3.2"
+        "latest": "0.4.0"
       },
       "versions": [
         {
-          "version": "0.3.2",
-          "publishTimestamp": 1796385844,
+          "version": "0.4.0",
+          "publishTimestamp": 1796397151,
           "source": {
             "type": "git",
             "url": "https://github.com/ailuvu-art/dsh-favicon-status",
-            "commit": "063b4f3a58ade1a30991aeeb4e1dde0cf4ba1620"
+            "commit": "d664c84d0a209b7773d19f03886bb13b60556635"
           },
           "engines": {
             "dsh": ">=0.2.2-rc.3"
