@@ -4,7 +4,7 @@ Notable changes to **dsh-favicon-status**. Versions match `package.json`; the pa
 are reading ships with the bundle, so a fix listed here is present in every install that
 took that version or later.
 
-## Unreleased
+## 0.4.0 — 2026-12-04
 
 ### Added
 
