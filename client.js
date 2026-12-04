@@ -36,6 +36,15 @@ window.__ModuleLoader__.load({
     const NO_MARKS = new Map()
     /** Published when the failed list is switched off or empty. */
     const NO_ENTRIES = []
+    /** Theme tokens shared by every seat, with fallbacks for a missing theme. */
+    const TOKENS = {
+      primary: 'var(--dsw-alias-label-primary, #f2f3f5)',
+      secondary: 'var(--dsw-alias-label-secondary, #c9cdd2)',
+      tertiary: 'var(--dsw-alias-label-tertiary, #9aa0a6)',
+      error: 'var(--dsw-alias-state-error-primary, #e5484d)',
+      line: 'var(--dsw-alias-border-l2, rgba(128,128,128,.18))',
+      fill: 'var(--dsw-specific-sidebar-fill, #1b1b1c)',
+    }
     /** Theme token and fallback per state. */
     const COLORS = {
       red: ['--dsw-alias-state-error-primary', '#e5484d'],
@@ -254,7 +263,7 @@ window.__ModuleLoader__.load({
       return marks
     }
 
-    /** Compact age of a row, the same shape the sidebar's time column uses. */
+    /** Compact age for the list: minutes, hours, days, then weeks. */
     function relativeTime(updatedAt, now, justNow = 'now') {
       if (!Number.isFinite(updatedAt)) return ''
       const minutes = Math.floor(Math.max(0, now - updatedAt) / 60000)
@@ -267,7 +276,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The failed map as an ordered list for the footer, newest failure first.
+     * The failed map as an ordered list for the footer, most recently updated first.
      * Rows the Host no longer lists are dropped rather than rendered nameless.
      */
     function failedEntries(list, marks, now, justNow = 'now') {
@@ -280,15 +289,24 @@ window.__ModuleLoader__.load({
           title: typeof row.displayTitle === 'string' && row.displayTitle !== '' ? row.displayTitle : id,
           time: relativeTime(row.updatedAt, now, justNow),
           seq: mark.seq,
+          updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
         })
       }
-      return out.sort((a, b) => b.seq - a.seq)
+      // `seq` is a per-Session log position, so only the row's update time orders
+      // failures across Sessions; the sequence breaks ties within one Session.
+      out.sort((a, b) => (b.updatedAt - a.updatedAt) || (b.seq - a.seq))
+      return out.map(entry => ({ id: entry.id, title: entry.title, time: entry.time, seq: entry.seq }))
+    }
+
+    /** Count text capped for a small badge. */
+    function shortCount(n) {
+      return n > 9 ? '9+' : String(n)
     }
 
     /** Count shown inside the favicon dot; a lone Session or the spinner shows none. */
     function countFor(summary) {
       const n = summary.kind === 'loading' || summary.kind === 'idle' ? 0 : summary.counts[summary.kind]
-      return n > 9 ? '9+' : n > 1 ? String(n) : ''
+      return n > 1 ? shortCount(n) : ''
     }
 
     /**
@@ -647,8 +665,8 @@ window.__ModuleLoader__.load({
      */
     function createFailedSeat(React) {
       const h = React.createElement
-      const errorColor = 'var(--dsw-alias-state-error-primary, #e5484d)'
-      const tertiaryColor = 'var(--dsw-alias-label-tertiary, #8a8a90)'
+      const errorColor = TOKENS.error
+      const tertiaryColor = TOKENS.tertiary
 
       /** This row's mark, or undefined when it is clean or already acknowledged. */
       function useMark(marks, sessionId) {
@@ -735,10 +753,7 @@ window.__ModuleLoader__.load({
      */
     function createSettingsPanel(React) {
       const h = React.createElement
-      const primary = 'var(--dsw-alias-label-primary, #f2f3f5)'
-      const secondary = 'var(--dsw-alias-label-secondary, #c9cdd2)'
-      const tertiary = 'var(--dsw-alias-label-tertiary, #9aa0a6)'
-      const divider = 'var(--dsw-alias-border-l2, rgba(128,128,128,.18))'
+      const { primary, secondary, tertiary, line: divider } = TOKENS
 
       /** DSH's own Switch shape: 36×20 track, 16px thumb, state keyed by aria-checked. */
       function switchControl(checked, label, onChange, describedBy) {
@@ -836,19 +851,79 @@ window.__ModuleLoader__.load({
 
     // ---------- failed-session footer ----------
 
+    /** Fixed coordinates for the card above the footer trigger, kept inside the viewport. */
+    function placePopover(rect, viewport, width = 264) {
+      return {
+        bottom: Math.max(8, viewport.height - rect.top + 6),
+        left: Math.max(8, Math.min(rect.left, viewport.width - width - 8)),
+      }
+    }
+
+    /**
+     * The card itself, built apart from the component so its rows can be
+     * exercised without React. `first` receives the first row, which takes focus
+     * when the card opens.
+     */
+    function renderFailedList(h, { entries, box, t, first, onPick }) {
+      return h('div', {
+        role: 'dialog',
+        'aria-label': t('failedList.title'),
+        style: {
+          position: 'fixed',
+          bottom: `${box.bottom}px`,
+          left: `${box.left}px`,
+          width: '264px',
+          maxHeight: 'min(60vh, 320px)',
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '2px',
+          padding: '6px',
+          borderRadius: '10px',
+          background: TOKENS.fill,
+          border: `1px solid ${TOKENS.line}`,
+          boxShadow: '0 18px 40px -18px rgba(0,0,0,.7)',
+          zIndex: 50,
+        },
+      },
+      h('div', {
+        style: { padding: '4px 8px 6px', fontSize: '11px', fontWeight: 600, color: TOKENS.secondary },
+      }, `${t('failedList.title')} \u00b7 ${entries.length}`),
+      entries.map((entry, index) => h('button', {
+        key: entry.id,
+        ref: index === 0 ? first : undefined,
+        type: 'button',
+        title: entry.title,
+        onClick: () => onPick(entry.id),
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+          width: '100%',
+          padding: '7px 8px',
+          border: 0,
+          borderRadius: '7px',
+          background: 'transparent',
+          color: TOKENS.primary,
+          cursor: 'pointer',
+          textAlign: 'left',
+        },
+      },
+      h('span', {
+        style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '12.5px' },
+      }, entry.title),
+      h('span', { style: { flex: 'none', fontSize: '10px', color: TOKENS.tertiary } }, entry.time),
+      )),
+      )
+    }
+
     /**
      * The entry beside Settings: a failed count that opens the broken Sessions
      * themselves. It reads the same failed map as the row marks, so it clears
-     * with them, and the list closes as soon as it is empty.
+     * with them, and it takes itself away as soon as the list is empty.
      */
     function createFailedFooter(React) {
       const h = React.createElement
-      const error = 'var(--dsw-alias-state-error-primary, #e5484d)'
-      const primary = 'var(--dsw-alias-label-primary, #f2f3f5)'
-      const secondary = 'var(--dsw-alias-label-secondary, #c9cdd2)'
-      const tertiary = 'var(--dsw-alias-label-tertiary, #9aa0a6)'
-      const line = 'var(--dsw-alias-border-l2, rgba(128,128,128,.18))'
-      const fill = 'var(--dsw-specific-sidebar-fill, #1b1b1c)'
 
       function FailedFooter({ failedList, t, open }) {
         const entries = React.useSyncExternalStore(failedList.subscribe, failedList.getSnapshot, failedList.getSnapshot)
@@ -856,21 +931,32 @@ window.__ModuleLoader__.load({
         const [box, setBox] = React.useState(null)
         const wrap = React.useRef(null)
         const trigger = React.useRef(null)
+        const first = React.useRef(null)
+
+        // An emptied list closes the card, so a later failure cannot re-open it
+        // at coordinates captured from an older layout.
+        React.useEffect(() => {
+          if (entries.length > 0) return
+          setShown(false)
+          setBox(null)
+        }, [entries.length])
 
         React.useEffect(() => {
           if (!shown) return undefined
           const place = () => {
             const element = trigger.current
             if (element === null) return
-            const rect = element.getBoundingClientRect()
-            // Fixed coordinates keep the card clear of the sidebar's clipping.
-            setBox({
-              bottom: (globalThis.innerHeight ?? 0) - rect.top + 6,
-              left: Math.max(8, rect.left),
-            })
+            setBox(placePopover(element.getBoundingClientRect(), {
+              width: globalThis.innerWidth ?? 0,
+              height: globalThis.innerHeight ?? 0,
+            }))
           }
           place()
-          const onKey = event => { if (event.key === 'Escape') setShown(false) }
+          const onKey = event => {
+            if (event.key !== 'Escape') return
+            setShown(false)
+            trigger.current?.focus?.()
+          }
           const onPointer = event => {
             const path = typeof event.composedPath === 'function' ? event.composedPath() : []
             if (wrap.current !== null && path.includes(wrap.current)) return
@@ -878,13 +964,20 @@ window.__ModuleLoader__.load({
           }
           document.addEventListener('keydown', onKey)
           document.addEventListener('pointerdown', onPointer)
+          globalThis.addEventListener?.('resize', place)
           return () => {
             document.removeEventListener('keydown', onKey)
             document.removeEventListener('pointerdown', onPointer)
+            globalThis.removeEventListener?.('resize', place)
           }
         }, [shown])
 
-        // Nothing to jump to: the entry takes itself away.
+        // Focus lands on the first row, so keyboard and screen-reader users
+        // enter the list rather than the page behind it.
+        React.useEffect(() => {
+          if (shown) first.current?.focus?.()
+        }, [shown])
+
         if (entries.length === 0) return null
         const label = t('failedList.aria', { n: entries.length })
         return h('div', { ref: wrap, style: { position: 'relative', display: 'inline-flex' } },
@@ -903,64 +996,27 @@ window.__ModuleLoader__.load({
               height: '24px',
               padding: '0 8px',
               borderRadius: '7px',
-              border: `1px solid ${line}`,
+              border: `1px solid ${TOKENS.line}`,
               background: 'transparent',
-              color: secondary,
+              color: TOKENS.secondary,
               fontSize: '11.5px',
               lineHeight: 1,
               cursor: 'pointer',
               fontVariantNumeric: 'tabular-nums',
             },
           },
-          h('span', { 'aria-hidden': true, style: { color: error, fontSize: '10px' } }, '\u2715'),
-          entries.length > 9 ? '9+' : String(entries.length),
+          h('span', { 'aria-hidden': true, style: { color: TOKENS.error, fontSize: '10px' } }, '\u2715'),
+          shortCount(entries.length),
           ),
-          shown && box !== null ? h('div', {
-            role: 'dialog',
-            'aria-label': t('failedList.title'),
-            style: {
-              position: 'fixed',
-              bottom: `${box.bottom}px`,
-              left: `${box.left}px`,
-              width: '264px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '2px',
-              padding: '6px',
-              borderRadius: '10px',
-              background: fill,
-              border: `1px solid ${line}`,
-              boxShadow: '0 18px 40px -18px rgba(0,0,0,.7)',
-              zIndex: 50,
-            },
-          },
-          h('div', {
-            style: { padding: '4px 8px 6px', fontSize: '11px', fontWeight: 600, color: secondary },
-          }, `${t('failedList.title')} \u00b7 ${entries.length}`),
-          entries.map(entry => h('button', {
-            key: entry.id,
-            type: 'button',
-            onClick: () => { setShown(false); open(entry.id) },
-            style: {
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              width: '100%',
-              padding: '7px 8px',
-              border: 0,
-              borderRadius: '7px',
-              background: 'transparent',
-              color: primary,
-              cursor: 'pointer',
-              textAlign: 'left',
-            },
-          },
-          h('span', {
-            style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '12.5px' },
-          }, entry.title),
-          h('span', { style: { flex: 'none', fontSize: '10px', color: tertiary } }, entry.time),
-          )),
-          ) : null,
+          shown && box !== null
+            ? renderFailedList(h, {
+              entries,
+              box,
+              t,
+              first,
+              onPick: id => { setShown(false); open(id) },
+            })
+            : null,
         )
       }
 
@@ -969,7 +1025,8 @@ window.__ModuleLoader__.load({
 
     const internals = {
       summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows,
-      createRowMarks, createEntryList, failedEntries, relativeTime, normalizeSettings, createSettings,
+      createRowMarks, createEntryList, failedEntries, relativeTime, placePopover, renderFailedList,
+      normalizeSettings, createSettings,
     }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 

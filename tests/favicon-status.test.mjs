@@ -1165,9 +1165,10 @@ test('relative time matches the sidebar time column', () => {
 test('the footer list carries names, ages, and the newest failure first', () => {
   const { failedEntries } = internals
   const now = 1_700_000_000_000
+  // `seq` is a per-Session log position: the older failure has the higher one.
   const marks = new Map([
-    ['old', { seq: 2, code: 'E' }],
-    ['fresh', { seq: 9, code: 'X' }],
+    ['old', { seq: 90, code: 'E' }],
+    ['fresh', { seq: 2, code: 'X' }],
     ['gone', { seq: 11, code: 'E' }],
   ])
   const l = {
@@ -1180,9 +1181,9 @@ test('the footer list carries names, ages, and the newest failure first', () => 
   }
   const entries = failedEntries(l, marks, now)
   assert.deepEqual(entries, [
-    { id: 'fresh', title: 'Fresh break', time: '1m', seq: 9 },
-    { id: 'old', title: 'Old break', time: '1h', seq: 2 },
-  ], 'a row the Host no longer lists is dropped, and the newest seq leads')
+    { id: 'fresh', title: 'Fresh break', time: '1m', seq: 2 },
+    { id: 'old', title: 'Old break', time: '1h', seq: 90 },
+  ], 'the most recently updated row leads, whatever its log position; an unlisted row is dropped')
   assert.equal(failedEntries(l, new Map(), now).length, 0)
 })
 
@@ -1222,14 +1223,16 @@ test('the footer entry appears for a failure, follows its switch, and clears wit
   }
   globalThis.Image = class {}
   globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  let current = row('a', { displayTitle: 'Fix webhooks', updatedAt: Date.now() - 60_000 })
+  const pump = []
   const store = {
     getSnapshot: () => ({
       phase: 'ready',
       ids: ['a'],
-      byId: { a: row('a', { displayTitle: 'Fix webhooks', updatedAt: Date.now() - 60_000 }) },
+      byId: { a: current },
       projectionsBySession: { a: { values: { faviconTurnOutcome: { seq: 3, code: 'E' } } } },
     }),
-    subscribe: () => () => {},
+    subscribe: fn => { pump.push(fn); return () => {} },
   }
   const mounted = []
   const ctx = {
@@ -1279,6 +1282,12 @@ test('the footer entry appears for a failure, follows its switch, and clears wit
     assert.equal(render(), null, 'the switch removes the entry')
     flip('settings.failedList').props.onClick()
     assert.notEqual(render(), null, 'and brings it back')
+
+    // Opening the Session acknowledges it, so the entry clears on its own.
+    current = { ...current, retainedBy: { mainView: 1 } }
+    for (const fn of pump) fn()
+    assert.equal(render(), null, 'acknowledging the failure clears the entry')
+    assert.equal(JSON.parse(storage.dump()['dsh-favicon-status.ack.v1']).a, 3, 'the acknowledgement is recorded')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
@@ -1286,4 +1295,44 @@ test('the footer entry appears for a failure, follows its switch, and clears wit
     globalThis.MutationObserver = prevMutationObserver
     globalThis.Image = prevImage
   }
+})
+
+test('the card sits above the trigger and stays inside the viewport', () => {
+  const { placePopover } = internals
+  const viewport = { width: 1280, height: 1000 }
+  assert.deepEqual(placePopover({ top: 900, left: 300 }, viewport), { bottom: 106, left: 300 })
+  assert.deepEqual(placePopover({ top: 900, left: -40 }, viewport), { bottom: 106, left: 8 },
+    'a trigger at the left edge keeps an 8px inset')
+  assert.deepEqual(placePopover({ top: 900, left: 1200 }, viewport), { bottom: 106, left: 1008 },
+    'a trigger at the right edge pulls the card back inside')
+  assert.deepEqual(placePopover({ top: 900, left: 300 }, { width: 200, height: 1000 }), { bottom: 106, left: 8 },
+    'a viewport narrower than the card still starts at the edge')
+})
+
+test('the card lists every failure with its title and age', () => {
+  const { renderFailedList } = internals
+  const h = (type, props, ...children) => ({ type, props, children })
+  const first = { current: null }
+  const picked = []
+  const entries = [
+    { id: 'a', title: 'Fix webhooks', time: '2m', seq: 4 },
+    { id: 'b', title: 'Migrate orders', time: '1h', seq: 1 },
+  ]
+  const card = renderFailedList(h, {
+    entries, box: { bottom: 120, left: 24 }, t: key => key, first, onPick: id => picked.push(id),
+  })
+  assert.equal(card.props.role, 'dialog')
+  assert.equal(card.props.style.position, 'fixed')
+  assert.equal(card.props.style.bottom, '120px')
+  assert.equal(card.props.style.left, '24px')
+  assert.equal(card.props.style.overflowY, 'auto', 'a long list scrolls instead of running offscreen')
+  assert.equal(card.props.style.maxHeight, 'min(60vh, 320px)')
+  const header = card.children[0]
+  assert.ok(header.children.join('').includes('failedList.title'))
+  const rows = card.children.slice(1).flat()
+  assert.deepEqual(rows.map(row => row.props.title), ['Fix webhooks', 'Migrate orders'])
+  assert.equal(rows[0].props.ref, first, 'the first row takes focus')
+  assert.equal(rows[1].props.ref, undefined)
+  rows[1].props.onClick()
+  assert.deepEqual(picked, ['b'], 'choosing a row reports its Session id')
 })

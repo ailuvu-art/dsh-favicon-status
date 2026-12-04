@@ -9,10 +9,10 @@ took that version or later.
 ### Added
 
 - **Feature switches on the plugin's page.** **Plugins** → **Tab status** now shows a
-  **Features** panel with one switch per surface: tab badge, title prefix, and the failed
-  row mark. A switch takes effect in the same update, so the tab repaints without a reload.
-  The choice is stored per browser under `dsh-favicon-status.settings.v1`, beside the
-  acknowledgements, and **Reset to defaults** restores all three.
+  **Features** panel with one switch per surface: tab badge, title prefix, the failed row
+  mark, and the failed list. A switch takes effect in the same update, so the tab repaints
+  without a reload. The choice is stored per browser under `dsh-favicon-status.settings.v1`,
+  beside the acknowledgements, and **Reset to defaults** restores every switch.
 - **A failed list beside Settings.** `sidebar.footer.action` carries a count of the broken
   Sessions; opening it lists just those, newest failure first, with each row's age. Choosing
   one opens the Session through the workspace controller, so its mark clears the usual way.
