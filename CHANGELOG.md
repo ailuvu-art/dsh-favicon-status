@@ -4,6 +4,24 @@ Notable changes to **dsh-favicon-status**. Versions match `package.json`; the pa
 are reading ships with the bundle, so a fix listed here is present in every install that
 took that version or later.
 
+## Unreleased
+
+### Added
+
+- **Feature switches on the plugin's page.** **Plugins** → **Tab status** now shows a
+  **Features** panel with one switch per surface: tab badge, title prefix, the failed row
+  mark, and the failed list. A switch takes effect in the same update, so the tab repaints
+  without a reload. The choice is stored per browser under `dsh-favicon-status.settings.v1`,
+  beside the acknowledgements, and **Reset to defaults** restores every switch.
+- **A failed list beside Settings.** `sidebar.footer.action` carries a count of the broken
+  Sessions; opening it lists just those, newest failure first, with each row's age. Choosing
+  one opens the Session through the workspace controller, so its mark clears the usual way.
+  It reads the same failed map as the row mark, so the two always agree, and it takes itself
+  away when nothing is broken. It has its own switch on the Features panel.
+- The panel registers in `plugins.bundle.config` under the bundle's package name. It mounts
+  in its own guarded registration, so a composition without that seat keeps the favicon,
+  the title and the row marker working.
+
 ## 0.3.2 — 2026-12-03
 
 ### Fixed

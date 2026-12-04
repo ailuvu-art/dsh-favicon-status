@@ -67,6 +67,9 @@
     "tab-status"
   ],
   "devDependencies": {
-    "@deepseek-ai/dsh-plugin-market-index": "0.2.3-alpha.3"
+    "@deepseek-ai/dsh-plugin-market-index": "0.2.3-alpha.3",
+    "jsdom": "26.1.0",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
   }
 }

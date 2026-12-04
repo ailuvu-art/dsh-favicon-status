@@ -18,11 +18,33 @@ window.__ModuleLoader__.load({
   factory(require) {
     const PROJECTION_KEY = 'faviconTurnOutcome'
     const STORAGE_KEY = 'dsh-favicon-status.ack.v1'
+    const SETTINGS_KEY = 'dsh-favicon-status.settings.v1'
     const LINK_ID = 'dsh-favicon-status'
     const NS = 'dsh-favicon-status'
     const SIZE = 64
     const FRAME_MS = 120
     const FRAMES = 12
+    const FEATURES = [
+      { key: 'badge', label: 'settings.badge', hint: 'settings.badge.hint' },
+      { key: 'title', label: 'settings.title', hint: 'settings.title.hint' },
+      { key: 'rowMark', label: 'settings.rowMark', hint: 'settings.rowMark.hint' },
+      { key: 'failedList', label: 'settings.failedList', hint: 'settings.failedList.hint' },
+    ]
+    /** Every feature on, so an untouched install behaves exactly as before. */
+    const DEFAULT_SETTINGS = Object.fromEntries(FEATURES.map(feature => [feature.key, true]))
+    /** Published when the row mark is switched off, so no seat renders a mark. */
+    const NO_MARKS = new Map()
+    /** Published when the failed list is switched off or empty. */
+    const NO_ENTRIES = []
+    /** Theme tokens shared by every seat, with fallbacks for a missing theme. */
+    const TOKENS = {
+      primary: 'var(--dsw-alias-label-primary, #f2f3f5)',
+      secondary: 'var(--dsw-alias-label-secondary, #c9cdd2)',
+      tertiary: 'var(--dsw-alias-label-tertiary, #9aa0a6)',
+      error: 'var(--dsw-alias-state-error-primary, #e5484d)',
+      line: 'var(--dsw-alias-border-l2, rgba(128,128,128,.18))',
+      fill: 'var(--dsw-specific-sidebar-fill, #1b1b1c)',
+    }
     /** Theme token and fallback per state. */
     const COLORS = {
       red: ['--dsw-alias-state-error-primary', '#e5484d'],
@@ -40,6 +62,20 @@ window.__ModuleLoader__.load({
         'failed.signedOut': 'signed out mid-turn',
         'failed.generic': 'failed',
         'failed.aria': 'Latest turn failed: {reason}',
+        'settings.heading': 'Features',
+        'settings.hint': 'Saved in this browser only.',
+        'settings.badge': 'Tab badge',
+        'settings.badge.hint': 'Coloured dot on the tab icon; a ring spins while Sessions run.',
+        'settings.title': 'Title prefix',
+        'settings.title.hint': 'Status before the page title, such as \u201c\u26a0 2 Waiting \u00b7\u201d.',
+        'settings.rowMark': 'Failed row mark',
+        'settings.rowMark.hint': 'Red ! after a broken Session, with the reason on hover.',
+        'settings.failedList': 'Failed list',
+        'settings.failedList.hint': 'A count beside Settings; open it to jump to the broken Sessions.',
+        'failedList.title': 'Failed sessions',
+        'failedList.aria': 'Failed sessions: {n}',
+        'failedList.now': 'now',
+        'settings.reset': 'Reset to defaults',
       },
       vi: {
         red: 'Lỗi', yellow: 'Chờ bạn', green: 'Xong', loading: 'Đang chạy',
@@ -48,6 +84,20 @@ window.__ModuleLoader__.load({
         'failed.signedOut': 'phiên đăng nhập đã hết giữa lượt chạy',
         'failed.generic': 'gặp lỗi',
         'failed.aria': 'Lượt chạy gần nhất bị lỗi: {reason}',
+        'settings.heading': 'Tính năng',
+        'settings.hint': 'Chỉ lưu trong trình duyệt này.',
+        'settings.badge': 'Huy hiệu trên tab',
+        'settings.badge.hint': 'Chấm màu trên biểu tượng tab; vòng xoay khi phiên đang chạy.',
+        'settings.title': 'Tiền tố tiêu đề',
+        'settings.title.hint': 'Trạng thái trước tiêu đề trang, ví dụ \u201c\u26a0 2 Chờ bạn \u00b7\u201d.',
+        'settings.rowMark': 'Dấu hàng lỗi',
+        'settings.rowMark.hint': 'Dấu ! đỏ sau phiên bị lỗi, lý do hiện khi rê chuột.',
+        'settings.failedList': 'Danh sách lỗi',
+        'settings.failedList.hint': 'Số phiên lỗi cạnh Cài đặt; mở để mở các phiên bị lỗi.',
+        'failedList.title': 'Phiên bị lỗi',
+        'failedList.aria': 'Phiên bị lỗi: {n}',
+        'failedList.now': 'vừa xong',
+        'settings.reset': 'Đặt lại mặc định',
       },
       'zh-CN': {
         red: '出错', yellow: '待处理', green: '已完成', loading: '进行中',
@@ -56,6 +106,20 @@ window.__ModuleLoader__.load({
         'failed.signedOut': '运行中登录失效',
         'failed.generic': '失败',
         'failed.aria': '最后一轮失败：{reason}',
+        'settings.heading': '功能',
+        'settings.hint': '仅保存在此浏览器。',
+        'settings.badge': '标签页角标',
+        'settings.badge.hint': '标签图标上的彩色圆点；运行中显示旋转环。',
+        'settings.title': '标题前缀',
+        'settings.title.hint': '页面标题前的状态，例如 \u201c\u26a0 2 待处理 \u00b7\u201d。',
+        'settings.rowMark': '失败行标记',
+        'settings.rowMark.hint': '出错会话后的红色 !，悬停查看原因。',
+        'settings.failedList': '失败列表',
+        'settings.failedList.hint': '在“设置”旁的失败计数，打开可跳到出错的会话。',
+        'failedList.title': '出错的会话',
+        'failedList.aria': '出错的会话：{n}',
+        'failedList.now': '刚刚',
+        'settings.reset': '恢复默认',
       },
     }
     // DSH's built-in Chinese id is `zh`; `zh-CN` stays for older clients.
@@ -199,10 +263,50 @@ window.__ModuleLoader__.load({
       return marks
     }
 
+    /** Compact age for the list: minutes, hours, days, then weeks. */
+    function relativeTime(updatedAt, now, justNow = 'now') {
+      if (!Number.isFinite(updatedAt)) return ''
+      const minutes = Math.floor(Math.max(0, now - updatedAt) / 60000)
+      if (minutes < 1) return justNow
+      if (minutes < 60) return `${minutes}m`
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return `${hours}h`
+      const days = Math.floor(hours / 24)
+      return days < 7 ? `${days}d` : `${Math.floor(days / 7)}w`
+    }
+
+    /**
+     * The failed map as an ordered list for the footer, most recently updated first.
+     * Rows the Host no longer lists are dropped rather than rendered nameless.
+     */
+    function failedEntries(list, marks, now, justNow = 'now') {
+      const out = []
+      for (const [id, mark] of marks) {
+        const row = list.byId?.[id]
+        if (row === undefined) continue
+        out.push({
+          id,
+          title: typeof row.displayTitle === 'string' && row.displayTitle !== '' ? row.displayTitle : id,
+          time: relativeTime(row.updatedAt, now, justNow),
+          seq: mark.seq,
+          updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
+        })
+      }
+      // `seq` is a per-Session log position, so only the row's update time orders
+      // failures across Sessions; the sequence breaks ties within one Session.
+      out.sort((a, b) => (b.updatedAt - a.updatedAt) || (b.seq - a.seq))
+      return out.map(entry => ({ id: entry.id, title: entry.title, time: entry.time, seq: entry.seq }))
+    }
+
+    /** Count text capped for a small badge. */
+    function shortCount(n) {
+      return n > 9 ? '9+' : String(n)
+    }
+
     /** Count shown inside the favicon dot; a lone Session or the spinner shows none. */
     function countFor(summary) {
       const n = summary.kind === 'loading' || summary.kind === 'idle' ? 0 : summary.counts[summary.kind]
-      return n > 9 ? '9+' : n > 1 ? String(n) : ''
+      return n > 1 ? shortCount(n) : ''
     }
 
     /**
@@ -251,6 +355,34 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Observable list of failed Sessions for the footer entry. Values are
+     * compared field by field so a status tick that changes nothing else does
+     * not re-render the footer.
+     */
+    function createEntryList() {
+      let current = NO_ENTRIES
+      const listeners = new Set()
+      const same = (a, b) => a.length === b.length && a.every((entry, index) => {
+        const other = b[index]
+        return entry.id === other.id && entry.title === other.title
+          && entry.time === other.time && entry.seq === other.seq
+      })
+      return {
+        getSnapshot: () => current,
+        subscribe(fn) {
+          listeners.add(fn)
+          return () => { listeners.delete(fn) }
+        },
+        publish(next) {
+          const value = next.length === 0 ? NO_ENTRIES : next
+          if (same(current, value)) return
+          current = value
+          for (const fn of listeners) fn()
+        },
+      }
+    }
+
     // ---------- acknowledgement storage ----------
 
     function readAcks() {
@@ -266,6 +398,111 @@ window.__ModuleLoader__.load({
 
     function writeAcks(acks) {
       try { globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(acks)) } catch { /* storage unavailable */ }
+    }
+
+    // ---------- feature switches ----------
+
+    /**
+     * Coerce a stored or partial value into the switch set: unknown keys are
+     * dropped and non-boolean fields fall back to the default, so a hand-edited
+     * or stale store cannot take a surface down.
+     * @param value - parsed store contents.
+     * @returns a complete switch set.
+     */
+    function normalizeSettings(value) {
+      const out = { ...DEFAULT_SETTINGS }
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        for (const key of Object.keys(DEFAULT_SETTINGS)) {
+          if (typeof value[key] === 'boolean') out[key] = value[key]
+        }
+      }
+      return out
+    }
+
+    /**
+     * Observable switch set persisted in this browser. It notifies only when a
+     * switch really flips, so a reset that changes nothing repaints nothing.
+     * @param storage - localStorage-like store; omitted resolves the browser's
+     *   own on use, because a browser that blocks storage throws on the
+     *   `localStorage` property itself and must not cost the surfaces.
+     * @param events - target of `storage` events from other tabs; omitted uses
+     *   the window.
+     */
+    function createSettings(storage, events = globalThis) {
+      let warned = false
+      /** Resolve the store on use; a blocked property access reads as no store. */
+      const box = () => {
+        try { return storage ?? globalThis.localStorage } catch { return undefined }
+      }
+      const warnUnpersisted = () => {
+        if (warned) return
+        warned = true
+        console.warn('[dsh-favicon-status] settings are not persisted: this browser refused the write')
+      }
+      const read = () => {
+        try {
+          const raw = box()?.getItem(SETTINGS_KEY)
+          return raw == null ? { ...DEFAULT_SETTINGS } : normalizeSettings(JSON.parse(raw))
+        } catch {
+          return { ...DEFAULT_SETTINGS }
+        }
+      }
+      let current = read()
+      // While writes are refused, storage holds no record of this tab's
+      // switches, so it must not be read back over them.
+      let persisted = true
+      const listeners = new Set()
+      const same = (a, b) => Object.keys(DEFAULT_SETTINGS).every(key => a[key] === b[key])
+      const notify = () => { for (const fn of listeners) fn() }
+
+      // Another tab may have written since this one last read: adopt the
+      // stored value first, so a write here never reverts a switch flipped there.
+      const refresh = () => {
+        if (!persisted) return false
+        const stored = read()
+        if (same(stored, current)) return false
+        current = stored
+        return true
+      }
+
+      const set = (patch) => {
+        const changedElsewhere = refresh()
+        const next = normalizeSettings({ ...current, ...patch })
+        if (same(next, current)) {
+          if (changedElsewhere) notify()
+          return
+        }
+        current = next
+        try {
+          const store = box()
+          if (store === undefined || store === null) throw new Error('no storage')
+          store.setItem(SETTINGS_KEY, JSON.stringify(current))
+          persisted = true
+        } catch {
+          persisted = false
+          warnUnpersisted()
+        }
+        notify()
+      }
+
+      const onStorage = (event) => {
+        if (event?.key !== SETTINGS_KEY && event?.key !== null) return
+        if (refresh()) notify()
+      }
+      try { events?.addEventListener?.('storage', onStorage) } catch { /* no cross-tab sync */ }
+
+      return {
+        getSnapshot: () => current,
+        subscribe(fn) {
+          listeners.add(fn)
+          return () => { listeners.delete(fn) }
+        },
+        set,
+        reset() { set(DEFAULT_SETTINGS) },
+        dispose() {
+          try { events?.removeEventListener?.('storage', onStorage) } catch { /* nothing to remove */ }
+        },
+      }
     }
 
     // ---------- title layering ----------
@@ -466,8 +703,8 @@ window.__ModuleLoader__.load({
      */
     function createFailedSeat(React) {
       const h = React.createElement
-      const errorColor = 'var(--dsw-alias-state-error-primary, #e5484d)'
-      const tertiaryColor = 'var(--dsw-alias-label-tertiary, #8a8a90)'
+      const errorColor = TOKENS.error
+      const tertiaryColor = TOKENS.tertiary
 
       /** This row's mark, or undefined when it is clean or already acknowledged. */
       function useMark(marks, sessionId) {
@@ -545,7 +782,305 @@ window.__ModuleLoader__.load({
       return { FailedRowIcon, FailedRowReason }
     }
 
-    const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows, createRowMarks }
+    // ---------- settings panel ----------
+
+    /**
+     * Feature switches shown on the bundle's Plugins page. A flip writes the
+     * browser store, and the update the store notifies repaints every surface
+     * in the same pass, so nothing waits for a reload.
+     */
+    function createSettingsPanel(React) {
+      const h = React.createElement
+      const { primary, secondary, tertiary, line: divider } = TOKENS
+
+      /** DSH's own Switch shape: 36×20 track, 16px thumb, state keyed by aria-checked. */
+      function switchControl(checked, label, onChange, describedBy) {
+        return h('button', {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': checked,
+          'aria-label': label,
+          'aria-describedby': describedBy,
+          onClick: () => onChange(!checked),
+          style: {
+            flex: 'none',
+            position: 'relative',
+            boxSizing: 'border-box',
+            width: '36px',
+            height: '20px',
+            padding: '2px',
+            border: 0,
+            borderRadius: '999px',
+            cursor: 'pointer',
+            background: checked ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l3)',
+          },
+        }, h('span', {
+          'aria-hidden': true,
+          style: {
+            display: 'block',
+            width: '16px',
+            height: '16px',
+            borderRadius: '50%',
+            background: checked ? 'var(--dsw-alias-label-primary-foreground)' : 'var(--dsw-alias-switch-thumb)',
+            transform: checked ? 'translateX(16px)' : 'none',
+            transition: 'transform 120ms ease',
+          },
+        }))
+      }
+
+      function FeatureSettings({ settings, t, view }) {
+        const flags = React.useSyncExternalStore(settings.subscribe, settings.getSnapshot, settings.getSnapshot)
+        const field = React.useId()
+        // The bundle page asks for the page view; anything else renders nothing
+        // rather than dropping the whole form into a one-line summary cell.
+        if (view !== undefined && view !== 'page') return null
+        return h('section', { style: { display: 'flex', flexDirection: 'column' } },
+          h('h3', {
+            style: { margin: 0, fontSize: '13px', lineHeight: '20px', fontWeight: 600, color: primary },
+          }, t('settings.heading')),
+          h('p', {
+            style: { margin: '2px 0 4px', fontSize: '11.5px', lineHeight: '16px', color: tertiary },
+          }, t('settings.hint')),
+          FEATURES.map((feature, index) => h('div', {
+            key: feature.key,
+            style: {
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '12px',
+              padding: '8px 0',
+              borderTop: index === 0 ? 'none' : `1px solid ${divider}`,
+            },
+          },
+          h('div', { style: { flex: 1, minWidth: 0 } },
+            h('div', { style: { fontSize: '13px', lineHeight: '18px', color: primary } }, t(feature.label)),
+            h('div', {
+              id: `${field}-${feature.key}`,
+              style: { fontSize: '11.5px', lineHeight: '16px', color: tertiary },
+            }, t(feature.hint)),
+          ),
+          switchControl(
+            flags[feature.key],
+            t(feature.label),
+            next => settings.set({ [feature.key]: next }),
+            `${field}-${feature.key}`,
+          ),
+          )),
+          h('button', {
+            type: 'button',
+            onClick: () => settings.reset(),
+            style: {
+              alignSelf: 'flex-start',
+              marginTop: '10px',
+              padding: '4px 10px',
+              fontSize: '12px',
+              lineHeight: '18px',
+              cursor: 'pointer',
+              color: secondary,
+              background: 'transparent',
+              border: `1px solid ${divider}`,
+              borderRadius: '7px',
+            },
+          }, t('settings.reset')),
+        )
+      }
+
+      return { FeatureSettings }
+    }
+
+    // ---------- failed-session footer ----------
+
+    /** Fixed coordinates for the card above the footer trigger, kept inside the viewport. */
+    function placePopover(rect, viewport, width = 264) {
+      return {
+        bottom: Math.max(8, viewport.height - rect.top + 6),
+        left: Math.max(8, Math.min(rect.left, viewport.width - width - 8)),
+      }
+    }
+
+    /**
+     * The card itself, built apart from the component so its rows can be
+     * exercised without React. `first` receives the first row, which takes focus
+     * when the card opens.
+     */
+    function renderFailedList(h, { entries, box, t, first, onPick, card }) {
+      return h('div', {
+        ref: card,
+        role: 'dialog',
+        'aria-label': t('failedList.title'),
+        style: {
+          position: 'fixed',
+          bottom: `${box.bottom}px`,
+          left: `${box.left}px`,
+          width: '264px',
+          maxHeight: 'min(60vh, 320px)',
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '2px',
+          padding: '6px',
+          borderRadius: '10px',
+          background: TOKENS.fill,
+          border: `1px solid ${TOKENS.line}`,
+          boxShadow: '0 18px 40px -18px rgba(0,0,0,.7)',
+          zIndex: 50,
+        },
+      },
+      h('div', {
+        style: { padding: '4px 8px 6px', fontSize: '11px', fontWeight: 600, color: TOKENS.secondary },
+      }, `${t('failedList.title')} \u00b7 ${entries.length}`),
+      entries.map((entry, index) => h('button', {
+        key: entry.id,
+        ref: index === 0 ? first : undefined,
+        type: 'button',
+        title: entry.title,
+        onClick: () => onPick(entry.id),
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+          width: '100%',
+          padding: '7px 8px',
+          border: 0,
+          borderRadius: '7px',
+          background: 'transparent',
+          color: TOKENS.primary,
+          cursor: 'pointer',
+          textAlign: 'left',
+        },
+      },
+      h('span', {
+        style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '12.5px' },
+      }, entry.title),
+      h('span', { style: { flex: 'none', fontSize: '10px', color: TOKENS.tertiary } }, entry.time),
+      )),
+      )
+    }
+
+    /**
+     * The entry beside Settings: a failed count that opens the broken Sessions
+     * themselves. It reads the same failed map as the row marks, so it clears
+     * with them, and it takes itself away as soon as the list is empty.
+     */
+    function createFailedFooter(React) {
+      const h = React.createElement
+
+      function FailedFooter({ failedList, t, open, useDocumentPortal }) {
+        const entries = React.useSyncExternalStore(failedList.subscribe, failedList.getSnapshot, failedList.getSnapshot)
+        const [shown, setShown] = React.useState(false)
+        const [box, setBox] = React.useState(null)
+        const wrap = React.useRef(null)
+        const trigger = React.useRef(null)
+        const first = React.useRef(null)
+        const card = React.useRef(null)
+        // On a narrow window the sidebar is a transformed, clipped drawer, which
+        // would trap a fixed card inside it; DSH's document portal lifts it out.
+        // A composition without the hook keeps the card in place.
+        const Portal = typeof useDocumentPortal === 'function' ? useDocumentPortal() : null
+
+        // An emptied list closes the card, so a later failure cannot re-open it
+        // at coordinates captured from an older layout.
+        React.useEffect(() => {
+          if (entries.length > 0) return
+          setShown(false)
+          setBox(null)
+        }, [entries.length])
+
+        React.useEffect(() => {
+          if (!shown) {
+            setBox(null)
+            return undefined
+          }
+          const place = () => {
+            const element = trigger.current
+            if (element === null) return
+            setBox(placePopover(element.getBoundingClientRect(), {
+              width: globalThis.innerWidth ?? 0,
+              height: globalThis.innerHeight ?? 0,
+            }))
+          }
+          place()
+          const onKey = event => {
+            if (event.key !== 'Escape') return
+            setShown(false)
+            trigger.current?.focus?.()
+          }
+          const onPointer = event => {
+            const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+            if (wrap.current !== null && path.includes(wrap.current)) return
+            if (card.current !== null && path.includes(card.current)) return
+            setShown(false)
+          }
+          document.addEventListener('keydown', onKey)
+          document.addEventListener('pointerdown', onPointer)
+          globalThis.addEventListener?.('resize', place)
+          return () => {
+            document.removeEventListener('keydown', onKey)
+            document.removeEventListener('pointerdown', onPointer)
+            globalThis.removeEventListener?.('resize', place)
+          }
+        }, [shown])
+
+        // The first row mounts only after the trigger has been measured.
+        // Resizing replaces the coordinates, not the open state or focus.
+        const cardVisible = shown && box !== null && entries.length > 0
+        React.useEffect(() => {
+          if (cardVisible) first.current?.focus?.()
+        }, [cardVisible])
+
+        if (entries.length === 0) return null
+        const label = t('failedList.aria', { n: entries.length })
+        return h('div', { ref: wrap, style: { position: 'relative', display: 'inline-flex' } },
+          h('button', {
+            ref: trigger,
+            type: 'button',
+            'aria-label': label,
+            'aria-haspopup': 'dialog',
+            'aria-expanded': shown,
+            title: label,
+            onClick: () => { setShown(value => !value) },
+            style: {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              height: '24px',
+              padding: '0 8px',
+              borderRadius: '7px',
+              border: `1px solid ${TOKENS.line}`,
+              background: 'transparent',
+              color: TOKENS.secondary,
+              fontSize: '11.5px',
+              lineHeight: 1,
+              cursor: 'pointer',
+              fontVariantNumeric: 'tabular-nums',
+            },
+          },
+          h('span', { 'aria-hidden': true, style: { color: TOKENS.error, fontSize: '10px' } }, '\u2715'),
+          shortCount(entries.length),
+          ),
+          cardVisible
+            ? (() => {
+              const list = renderFailedList(h, {
+                entries,
+                box,
+                t,
+                first,
+                card,
+                onPick: id => { setShown(false); open(id) },
+              })
+              return Portal === null ? list : h(Portal, null, list)
+            })()
+            : null,
+        )
+      }
+
+      return { FailedFooter }
+    }
+
+    const internals = {
+      summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows,
+      createRowMarks, createEntryList, failedEntries, relativeTime, placePopover, renderFailedList,
+      normalizeSettings, createSettings,
+    }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
     return {
@@ -555,10 +1090,21 @@ window.__ModuleLoader__.load({
         const painter = createPainter()
         const title = createTitle()
         const rowMarks = createRowMarks()
+        const failedList = createEntryList()
+        const settings = createSettings()
         const t = ctx.locale.bind(NS)
         let acks = readAcks()
         let initialized = acks !== null
         if (acks === null) acks = {}
+
+        /** Open a Session from the footer list; the controller is optional. */
+        const openSession = (sessionId) => {
+          try {
+            ctx.get('uiWorkspace')?.openSession?.(sessionId)
+          } catch (error) {
+            console.warn('[dsh-favicon-status] could not open the Session:', error)
+          }
+        }
 
         const update = () => {
           const list = ctx.sessions.list.getSnapshot()
@@ -576,15 +1122,20 @@ window.__ModuleLoader__.load({
             writeAcks(acks)
           }
           const summary = summarize(list, statuses, acks, archivedIds)
+          const flags = settings.getSnapshot()
           if (summary.ack.length > 0) {
             for (const [id, seq] of summary.ack) acks[id] = seq
             writeAcks(acks)
           }
-          // Published after the acknowledgements commit, so the row and the
-          // favicon clear in the same update.
-          rowMarks.publish(failedRows(list, statuses, acks, archivedIds))
-          painter.show(summary.kind, countFor(summary))
-          title.set(summary.kind === 'idle' ? '' : prefixOf(summary, t(summary.kind)))
+          // Published after the acknowledgements commit, so the row, the footer
+          // list and the favicon clear in the same update.
+          const broken = failedRows(list, statuses, acks, archivedIds)
+          rowMarks.publish(flags.rowMark ? broken : NO_MARKS)
+          failedList.publish(flags.failedList ? failedEntries(list, broken, Date.now(), t('failedList.now')) : NO_ENTRIES)
+          // A switched-off surface goes to its idle form: the painter restores
+          // the original links and the title drops its prefix.
+          painter.show(flags.badge ? summary.kind : 'idle', flags.badge ? countFor(summary) : '')
+          title.set(!flags.title || summary.kind === 'idle' ? '' : prefixOf(summary, t(summary.kind)))
         }
 
         ctx.effect(() => ctx.locale.register(NS, WORDS), 'dsh-favicon-status.locale')
@@ -603,14 +1154,18 @@ window.__ModuleLoader__.load({
             const React = require?.('react')
             if (ctx.slots === undefined) return release
             const { FailedRowIcon, FailedRowReason } = createFailedSeat(React)
+            const { FeatureSettings } = createSettingsPanel(React)
+            const { FailedFooter } = createFailedFooter(React)
             // The owner may re-run the registration callback later, so the
             // callback stays guarded too: a throw while building the element
             // would surface outside the slot boundary that catches render errors.
             const guard = Component => props => {
               try {
-                return React.createElement(Component, { ...props, marks: rowMarks, t })
+                return React.createElement(Component, {
+                  ...props, marks: rowMarks, failedList, settings, open: openSession, t,
+                })
               } catch (error) {
-                console.warn('[dsh-favicon-status] row seat render failed:', error)
+                console.warn('[dsh-favicon-status] seat render failed:', error)
                 return null
               }
             }
@@ -625,10 +1180,25 @@ window.__ModuleLoader__.load({
                 console.warn(`[dsh-favicon-status] seat "${seat}" unavailable:`, error)
               }
             }
+            // Keyed seats take a key instead of an id: the owner dispatches it.
+            // A key another plugin already holds at this priority is rejected,
+            // so this seat is skipped rather than replacing that occupant.
+            const mountKeyed = (seat, key, Component) => {
+              try {
+                const off = ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, key }, Component))
+                if (typeof off === 'function') offs.push(off)
+              } catch (error) {
+                console.warn(`[dsh-favicon-status] seat "${seat}" unavailable:`, error)
+              }
+            }
             mount('sidebar.session.row.trailing', 'dsh-favicon-status-failed-icon', guard(FailedRowIcon))
+            mount('sidebar.footer.action', 'dsh-favicon-status-failed-footer', guard(FailedFooter))
             mount('sidebar.session.row.hover', 'dsh-favicon-status-failed-reason', guard(FailedRowReason))
+            // Keyed by the bundle's package name: the Plugins page dispatches
+            // this exact key on the bundle's own page.
+            mountKeyed('plugins.bundle.config', 'dsh-favicon-status', guard(FeatureSettings))
           } catch (error) {
-            console.warn('[dsh-favicon-status] row seats unavailable:', error)
+            console.warn('[dsh-favicon-status] seats unavailable:', error)
             release()
           }
           return release
@@ -641,6 +1211,7 @@ window.__ModuleLoader__.load({
             ctx.uiSession.sessionStatus.subscribe(update),
             ctx.locale.subscribe(update),
             ctx.workspaces.list.subscribe(update),
+            settings.subscribe(update),
           ]
           const media = globalThis.matchMedia?.('(prefers-color-scheme: dark)')
           const onScheme = () => { painter.refresh() }
@@ -649,6 +1220,7 @@ window.__ModuleLoader__.load({
           return () => {
             for (const off of offs) off()
             media?.removeEventListener?.('change', onScheme)
+            settings.dispose()
             painter.release()
             title.dispose()
           }
