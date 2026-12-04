@@ -459,7 +459,7 @@ test('one unavailable seat does not take the other seat or the favicon down', ()
   }
   try {
     plugin.apply(ctx)
-    assert.deepEqual(registered, ['sidebar.session.row.hover'], 'the hover seat still mounts')
+    assert.deepEqual(registered, ['sidebar.session.row.hover', 'plugins.bundle.config'], 'the other seats still mount')
     assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the favicon state still runs')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
@@ -474,7 +474,7 @@ test('plugin registers both row seats with their locale words', () => {
   const registered = []
   const cleanups = []
   let mounted = []
-  let injectedSeat
+  const injectedSeats = []
   let registeredWords
   let localeRegistered = ''
   const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -504,7 +504,7 @@ test('plugin registers both row seats with their locale words', () => {
     effect: fn => { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose) },
     on: () => () => {},
     slots: {
-      inject: (seat, fn) => { injectedSeat = seat; return fn() },
+      inject: (seat, fn) => { injectedSeats.push(seat); return fn() },
       register: (options, Component) => {
         registered.push({ options, Component })
         return () => { const at = registered.findIndex(entry => entry.options === options); if (at >= 0) registered.splice(at, 1) }
@@ -514,10 +514,10 @@ test('plugin registers both row seats with their locale words', () => {
   try {
     plugin.apply(ctx)
     mounted = registered.map(entry => entry.options.name)
-    assert.equal(registered.length, 2, 'both row seats are mounted')
+    assert.equal(registered.length, 3, 'both row seats and the settings panel are mounted')
     for (const fn of cleanups) fn()
-    assert.equal(registered.length, 0, 'teardown unregisters both seats')
-    assert.deepEqual(mounted.sort(), ['sidebar.session.row.hover', 'sidebar.session.row.trailing'])
+    assert.equal(registered.length, 0, 'teardown unregisters every seat')
+    assert.deepEqual(mounted.sort(), ['plugins.bundle.config', 'sidebar.session.row.hover', 'sidebar.session.row.trailing'])
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
@@ -528,8 +528,9 @@ test('plugin registers both row seats with their locale words', () => {
 
   assert.equal(localeRegistered, 'dsh-favicon-status')
   assert.ok(Array.isArray(mounted), 'mounted seats were observed before teardown')
-  assert.equal(injectedSeat, 'sidebar.session.row.hover', 'the last seat injected is the hover card')
-  for (const words of ['failed.unknown', 'failed.interrupted', 'failed.signedOut', 'failed.generic', 'failed.aria']) {
+  assert.deepEqual(injectedSeats, ['sidebar.session.row.trailing', 'sidebar.session.row.hover', 'plugins.bundle.config'])
+  for (const words of ['failed.unknown', 'failed.interrupted', 'failed.signedOut', 'failed.generic', 'failed.aria',
+    'settings.heading', 'settings.badge', 'settings.title', 'settings.rowMark', 'settings.reset']) {
     for (const language of ['en', 'vi', 'zh-CN']) {
       assert.equal(typeof registeredWords[language][words], 'string', `${language} ${words}`)
     }
@@ -759,7 +760,8 @@ test('a seat registration failure keeps the seat mounted before it and the favic
   try {
     plugin.apply(ctx)
     for (const fn of sync) fn()
-    assert.deepEqual(mountedSeats, ['sidebar.session.row.trailing'], 'the earlier seat stays mounted')
+    assert.deepEqual(mountedSeats, ['sidebar.session.row.trailing', 'plugins.bundle.config'],
+      'the seats mounted before and after the rejected one stay')
     assert.equal(disposed, 0, 'no seat is torn down by another seat failing')
     assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the core status still runs')
   } finally {
@@ -781,7 +783,7 @@ test('a failed row that core also calls completed-unread still carries a mark', 
     'core paints its own finished dot in the leading cell, so the mark must not depend on that cell being idle')
 })
 
-test('seats are registered where core leaves room: trailing and hover only', () => {
+test('seats are registered only where core leaves room', () => {
   const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const prevDocument = globalThis.document
   const prevMutationObserver = globalThis.MutationObserver
@@ -822,11 +824,163 @@ test('seats are registered where core leaves room: trailing and hover only', () 
   }
   try {
     plugin.apply(ctx)
-    assert.deepEqual(registered, ['sidebar.session.row.trailing', 'sidebar.session.row.hover'])
+    assert.deepEqual(registered, ['sidebar.session.row.trailing', 'sidebar.session.row.hover', 'plugins.bundle.config'])
     assert.equal(requested.includes('sidebar.session.row.leading'), false,
       'the leading cell belongs to core status dots and cannot carry the mark')
     assert.equal(requested.includes('sidebar.toggle.badge'), false,
       'the toggle badge is a single seat core already occupies; registering there throws')
+  } finally {
+    if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
+    else delete globalThis.localStorage
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevMutationObserver
+    globalThis.Image = prevImage
+  }
+})
+
+// ---------- feature switches ----------
+
+function memoryStorage(entries = {}) {
+  const map = new Map(Object.entries(entries))
+  return {
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, value) },
+    dump: () => Object.fromEntries(map),
+  }
+}
+
+test('stored switches keep defaults for missing fields and drop junk', () => {
+  const { normalizeSettings } = internals
+  assert.deepEqual(normalizeSettings(undefined), { badge: true, title: true, rowMark: true })
+  assert.deepEqual(normalizeSettings(null), { badge: true, title: true, rowMark: true })
+  assert.deepEqual(normalizeSettings([]), { badge: true, title: true, rowMark: true })
+  assert.deepEqual(normalizeSettings({ badge: false }), { badge: false, title: true, rowMark: true })
+  assert.deepEqual(
+    normalizeSettings({ badge: 'no', title: 0, rowMark: null, extra: true }),
+    { badge: true, title: true, rowMark: true },
+    'non-booleans fall back and unknown keys are dropped',
+  )
+})
+
+test('a fresh browser starts with every feature on', () => {
+  const { createSettings } = internals
+  const settings = createSettings(memoryStorage())
+  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true })
+})
+
+test('an unreadable store falls back to defaults instead of throwing', () => {
+  const { createSettings } = internals
+  assert.deepEqual(createSettings(memoryStorage({ 'dsh-favicon-status.settings.v1': '{oops' })).getSnapshot(),
+    { badge: true, title: true, rowMark: true })
+  const hostile = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
+  const settings = createSettings(hostile)
+  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true })
+  assert.doesNotThrow(() => { settings.set({ badge: false }) }, 'a refused write still applies in memory')
+  assert.equal(settings.getSnapshot().badge, false)
+})
+
+test('flipping a switch persists it and notifies once', () => {
+  const { createSettings } = internals
+  const storage = memoryStorage()
+  const settings = createSettings(storage)
+  const seen = []
+  const off = settings.subscribe(() => seen.push(settings.getSnapshot()))
+  settings.set({ title: false })
+  assert.deepEqual(settings.getSnapshot(), { badge: true, title: false, rowMark: true })
+  assert.deepEqual(JSON.parse(storage.dump()['dsh-favicon-status.settings.v1']), { badge: true, title: false, rowMark: true })
+  assert.equal(seen.length, 1)
+  settings.set({ title: false })
+  assert.equal(seen.length, 1, 'a write that changes nothing does not repaint')
+  off()
+  settings.set({ badge: false })
+  assert.equal(seen.length, 1, 'unsubscribe stops notifications')
+  assert.equal(createSettings(memoryStorage()).getSnapshot().badge, true, 'the store is per browser')
+})
+
+test('reset restores every feature and only notifies a changed store', () => {
+  const { createSettings } = internals
+  const store = memoryStorage({ 'dsh-favicon-status.settings.v1': JSON.stringify({ badge: false, title: false, rowMark: false }) })
+  const settings = createSettings(store)
+  const seen = []
+  settings.subscribe(() => seen.push(settings.getSnapshot()))
+  assert.deepEqual(settings.getSnapshot(), { badge: false, title: false, rowMark: false })
+  settings.reset()
+  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true })
+  assert.equal(seen.length, 1)
+  settings.reset()
+  assert.equal(seen.length, 1, 'resetting an untouched store notifies nothing')
+})
+
+test('the settings panel renders one switch per feature and writes the browser store', () => {
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevDocument = globalThis.document
+  const prevMutationObserver = globalThis.MutationObserver
+  const prevImage = globalThis.Image
+  const storage = memoryStorage()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  globalThis.document = {
+    title: 'Home — DeepSeek Harness',
+    head: { appendChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+  }
+  globalThis.Image = class {}
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const store = () => ({ getSnapshot: () => ({ phase: 'ready', ids: [], byId: {}, projectionsBySession: {} }), subscribe: () => () => {} })
+  const mounted = []
+  const ctx = {
+    sessions: { list: store() },
+    uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+    workspaces: { list: store() },
+    locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
+    effect: fn => { fn() },
+    on: () => () => {},
+    slots: {
+      inject: (seat, fn) => fn(),
+      register: (options, Component) => { mounted.push({ options, Component }); return () => {} },
+    },
+  }
+  try {
+    plugin.apply(ctx)
+    const panel = mounted.find(entry => entry.options.name === 'plugins.bundle.config')
+    assert.ok(panel !== undefined, 'the panel registers on the bundle config seat')
+    assert.equal(panel.options.key, 'dsh-favicon-status', 'the key is the bundle package name the page dispatches')
+
+    // The registration is the guarded wrapper; render the component it builds.
+    const element = panel.Component({ t: key => key })
+    const tree = element.type(element.props)
+    const switches = []
+    const walk = node => {
+      if (node === null || typeof node !== 'object') return
+      if (Array.isArray(node)) { for (const child of node) walk(child); return }
+      if (node.props?.role === 'switch') switches.push(node)
+      walk(node.children)
+      if (node.props?.children !== undefined) walk(node.props.children)
+    }
+    walk(tree)
+    assert.deepEqual(switches.map(node => node.props['aria-label']).sort(),
+      ['settings.badge', 'settings.rowMark', 'settings.title'], 'one switch per feature')
+    assert.ok(switches.every(node => node.props['aria-checked'] === true), 'every feature starts on')
+
+    const titleSwitch = switches.find(node => node.props['aria-label'] === 'settings.title')
+    titleSwitch.props.onClick()
+    const written = JSON.parse(storage.dump()['dsh-favicon-status.settings.v1'])
+    assert.deepEqual(written, { badge: true, title: false, rowMark: true }, 'the switch writes the store')
+
+    const rerendered = panel.Component({ t: key => key })
+    const reloadedTree = rerendered.type(rerendered.props)
+    const after = []
+    const walkAgain = node => {
+      if (node === null || typeof node !== 'object') return
+      if (Array.isArray(node)) { for (const child of node) walkAgain(child); return }
+      if (node.props?.role === 'switch') after.push(node)
+      walkAgain(node.children)
+      if (node.props?.children !== undefined) walkAgain(node.props.children)
+    }
+    walkAgain(reloadedTree)
+    assert.equal(after.find(node => node.props['aria-label'] === 'settings.title').props['aria-checked'], false,
+      'a re-render reflects the stored value')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage

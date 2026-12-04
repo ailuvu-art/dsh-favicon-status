@@ -18,6 +18,8 @@ Red wins over yellow, yellow over green, and green over running. The title alway
 
 Subagent and side-conversation Sessions never set the tab state on their own. A running subagent still keeps its parent's spinner going.
 
+Each surface is a switch on the bundle's page in **Plugins**: tab badge, title prefix, and the failed row mark can be turned off independently, and **Reset to defaults** turns them all back on. Changes apply at once and are stored in this browser, beside the acknowledgements.
+
 ## Install
 
 In DSH, open **Plugins** → **Add plugin** and enter:
@@ -37,4 +39,5 @@ Turn off `@climber47/dsh-tab-status` first: both plugins rewrite the favicon and
 - Badge colours follow the active DSH theme and its light/dark mode.
 - Title words follow the DSH language setting: English, Vietnamese, and Simplified Chinese, with English as the fallback.
 - The failed-Session marker is stored per browser in `localStorage`; opening the Session acknowledges it. Clear `dsh-favicon-status.ack.v1` there to reset every mark.
+- Feature switches are stored the same way under `dsh-favicon-status.settings.v1`, so another browser keeps its own choice.
 - The failed marker is a red **!** after the row's time label; the reason appears in the row's hover card, and the marker hides while you hover.

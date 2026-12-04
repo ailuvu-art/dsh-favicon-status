@@ -18,11 +18,24 @@ window.__ModuleLoader__.load({
   factory(require) {
     const PROJECTION_KEY = 'faviconTurnOutcome'
     const STORAGE_KEY = 'dsh-favicon-status.ack.v1'
+    const SETTINGS_KEY = 'dsh-favicon-status.settings.v1'
     const LINK_ID = 'dsh-favicon-status'
     const NS = 'dsh-favicon-status'
     const SIZE = 64
     const FRAME_MS = 120
     const FRAMES = 12
+    /**
+     * Feature switches, each on by default so an untouched install behaves
+     * exactly as before. Stored per browser beside the acknowledgment.
+     */
+    const DEFAULT_SETTINGS = { badge: true, title: true, rowMark: true }
+    const FEATURES = [
+      { key: 'badge', label: 'settings.badge', hint: 'settings.badge.hint' },
+      { key: 'title', label: 'settings.title', hint: 'settings.title.hint' },
+      { key: 'rowMark', label: 'settings.rowMark', hint: 'settings.rowMark.hint' },
+    ]
+    /** Published when the row mark is switched off, so no seat renders a mark. */
+    const NO_MARKS = new Map()
     /** Theme token and fallback per state. */
     const COLORS = {
       red: ['--dsw-alias-state-error-primary', '#e5484d'],
@@ -40,6 +53,15 @@ window.__ModuleLoader__.load({
         'failed.signedOut': 'signed out mid-turn',
         'failed.generic': 'failed',
         'failed.aria': 'Latest turn failed: {reason}',
+        'settings.heading': 'Features',
+        'settings.hint': 'Saved in this browser only.',
+        'settings.badge': 'Tab badge',
+        'settings.badge.hint': 'Coloured dot on the tab icon; a ring spins while Sessions run.',
+        'settings.title': 'Title prefix',
+        'settings.title.hint': 'Status before the page title, such as \u201c\u26a0 2 Waiting \u00b7\u201d.',
+        'settings.rowMark': 'Failed row mark',
+        'settings.rowMark.hint': 'Red ! after a broken Session, with the reason on hover.',
+        'settings.reset': 'Reset to defaults',
       },
       vi: {
         red: 'Lỗi', yellow: 'Chờ bạn', green: 'Xong', loading: 'Đang chạy',
@@ -48,6 +70,15 @@ window.__ModuleLoader__.load({
         'failed.signedOut': 'phiên đăng nhập đã hết giữa lượt chạy',
         'failed.generic': 'gặp lỗi',
         'failed.aria': 'Lượt chạy gần nhất bị lỗi: {reason}',
+        'settings.heading': 'Tính năng',
+        'settings.hint': 'Chỉ lưu trong trình duyệt này.',
+        'settings.badge': 'Huy hiệu trên tab',
+        'settings.badge.hint': 'Chấm màu trên biểu tượng tab; vòng xoay khi phiên đang chạy.',
+        'settings.title': 'Tiền tố tiêu đề',
+        'settings.title.hint': 'Trạng thái trước tiêu đề trang, ví dụ \u201c\u26a0 2 Chờ bạn \u00b7\u201d.',
+        'settings.rowMark': 'Dấu hàng lỗi',
+        'settings.rowMark.hint': 'Dấu ! đỏ sau phiên bị lỗi, lý do hiện khi rê chuột.',
+        'settings.reset': 'Đặt lại mặc định',
       },
       'zh-CN': {
         red: '出错', yellow: '待处理', green: '已完成', loading: '进行中',
@@ -56,6 +87,15 @@ window.__ModuleLoader__.load({
         'failed.signedOut': '运行中登录失效',
         'failed.generic': '失败',
         'failed.aria': '最后一轮失败：{reason}',
+        'settings.heading': '功能',
+        'settings.hint': '仅保存在此浏览器。',
+        'settings.badge': '标签页角标',
+        'settings.badge.hint': '标签图标上的彩色圆点；运行中显示旋转环。',
+        'settings.title': '标题前缀',
+        'settings.title.hint': '页面标题前的状态，例如 \u201c\u26a0 2 待处理 \u00b7\u201d。',
+        'settings.rowMark': '失败行标记',
+        'settings.rowMark.hint': '出错会话后的红色 !，悬停查看原因。',
+        'settings.reset': '恢复默认',
       },
     }
     // DSH's built-in Chinese id is `zh`; `zh-CN` stays for older clients.
@@ -266,6 +306,61 @@ window.__ModuleLoader__.load({
 
     function writeAcks(acks) {
       try { globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(acks)) } catch { /* storage unavailable */ }
+    }
+
+    // ---------- feature switches ----------
+
+    /**
+     * Coerce a stored or partial value into the switch set: unknown keys are
+     * dropped and non-boolean fields fall back to the default, so a hand-edited
+     * or stale store cannot take a surface down.
+     * @param value - parsed store contents.
+     * @returns a complete switch set.
+     */
+    function normalizeSettings(value) {
+      const out = { ...DEFAULT_SETTINGS }
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        for (const key of Object.keys(DEFAULT_SETTINGS)) {
+          if (typeof value[key] === 'boolean') out[key] = value[key]
+        }
+      }
+      return out
+    }
+
+    /**
+     * Observable switch set persisted in this browser. It notifies only when a
+     * switch really flips, so a reset that changes nothing repaints nothing.
+     * @param storage - localStorage-like store; absent storage keeps defaults.
+     */
+    function createSettings(storage = globalThis.localStorage) {
+      const read = () => {
+        try {
+          const raw = storage?.getItem(SETTINGS_KEY)
+          return raw == null ? { ...DEFAULT_SETTINGS } : normalizeSettings(JSON.parse(raw))
+        } catch {
+          return { ...DEFAULT_SETTINGS }
+        }
+      }
+      let current = read()
+      const listeners = new Set()
+
+      const set = (patch) => {
+        const next = normalizeSettings({ ...current, ...patch })
+        if (Object.keys(DEFAULT_SETTINGS).every(key => next[key] === current[key])) return
+        current = next
+        try { storage?.setItem(SETTINGS_KEY, JSON.stringify(current)) } catch { /* storage unavailable */ }
+        for (const fn of listeners) fn()
+      }
+
+      return {
+        getSnapshot: () => current,
+        subscribe(fn) {
+          listeners.add(fn)
+          return () => { listeners.delete(fn) }
+        },
+        set,
+        reset() { set(DEFAULT_SETTINGS) },
+      }
     }
 
     // ---------- title layering ----------
@@ -545,7 +640,105 @@ window.__ModuleLoader__.load({
       return { FailedRowIcon, FailedRowReason }
     }
 
-    const internals = { summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows, createRowMarks }
+    // ---------- settings panel ----------
+
+    /**
+     * Feature switches shown on the bundle's Plugins page. A flip writes the
+     * browser store, and the update the store notifies repaints every surface
+     * in the same pass, so nothing waits for a reload.
+     */
+    function createSettingsPanel(React) {
+      const h = React.createElement
+      const primary = 'var(--dsw-alias-label-primary)'
+      const secondary = 'var(--dsw-alias-label-secondary)'
+      const tertiary = 'var(--dsw-alias-label-tertiary)'
+      const divider = 'var(--dsw-alias-border-l2, rgba(128,128,128,.18))'
+
+      /** DSH's own Switch shape: 36×20 track, 16px thumb, state keyed by aria-checked. */
+      function switchTrack(checked, label, onChange) {
+        return h('button', {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': checked,
+          'aria-label': label,
+          onClick: () => onChange(!checked),
+          style: {
+            flex: 'none',
+            position: 'relative',
+            boxSizing: 'border-box',
+            width: '36px',
+            height: '20px',
+            padding: '2px',
+            border: 0,
+            borderRadius: '999px',
+            cursor: 'pointer',
+            background: checked ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l3)',
+          },
+        }, h('span', {
+          'aria-hidden': true,
+          style: {
+            display: 'block',
+            width: '16px',
+            height: '16px',
+            borderRadius: '50%',
+            background: checked ? 'var(--dsw-alias-label-primary-foreground)' : 'var(--dsw-alias-switch-thumb)',
+            transform: checked ? 'translateX(16px)' : 'none',
+            transition: 'transform 120ms ease',
+          },
+        }))
+      }
+
+      function FeatureSettings({ settings, t }) {
+        const flags = React.useSyncExternalStore(settings.subscribe, settings.getSnapshot, settings.getSnapshot)
+        return h('section', { style: { display: 'flex', flexDirection: 'column' } },
+          h('h3', {
+            style: { margin: 0, fontSize: '13px', lineHeight: '20px', fontWeight: 600, color: primary },
+          }, t('settings.heading')),
+          h('p', {
+            style: { margin: '2px 0 4px', fontSize: '11.5px', lineHeight: '16px', color: tertiary },
+          }, t('settings.hint')),
+          FEATURES.map((feature, index) => h('div', {
+            key: feature.key,
+            style: {
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '12px',
+              padding: '8px 0',
+              borderTop: index === 0 ? 'none' : `1px solid ${divider}`,
+            },
+          },
+          h('div', { style: { flex: 1, minWidth: 0 } },
+            h('div', { style: { fontSize: '13px', lineHeight: '18px', color: primary } }, t(feature.label)),
+            h('div', { style: { fontSize: '11.5px', lineHeight: '16px', color: tertiary } }, t(feature.hint)),
+          ),
+          switchTrack(flags[feature.key], t(feature.label), next => settings.set({ [feature.key]: next })),
+          )),
+          h('button', {
+            type: 'button',
+            onClick: () => settings.reset(),
+            style: {
+              alignSelf: 'flex-start',
+              marginTop: '10px',
+              padding: '4px 10px',
+              fontSize: '12px',
+              lineHeight: '18px',
+              cursor: 'pointer',
+              color: secondary,
+              background: 'transparent',
+              border: `1px solid ${divider}`,
+              borderRadius: '7px',
+            },
+          }, t('settings.reset')),
+        )
+      }
+
+      return { FeatureSettings }
+    }
+
+    const internals = {
+      summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows,
+      createRowMarks, normalizeSettings, createSettings,
+    }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
     return {
@@ -555,6 +748,7 @@ window.__ModuleLoader__.load({
         const painter = createPainter()
         const title = createTitle()
         const rowMarks = createRowMarks()
+        const settings = createSettings()
         const t = ctx.locale.bind(NS)
         let acks = readAcks()
         let initialized = acks !== null
@@ -576,15 +770,18 @@ window.__ModuleLoader__.load({
             writeAcks(acks)
           }
           const summary = summarize(list, statuses, acks, archivedIds)
+          const flags = settings.getSnapshot()
           if (summary.ack.length > 0) {
             for (const [id, seq] of summary.ack) acks[id] = seq
             writeAcks(acks)
           }
           // Published after the acknowledgements commit, so the row and the
           // favicon clear in the same update.
-          rowMarks.publish(failedRows(list, statuses, acks, archivedIds))
-          painter.show(summary.kind, countFor(summary))
-          title.set(summary.kind === 'idle' ? '' : prefixOf(summary, t(summary.kind)))
+          rowMarks.publish(flags.rowMark ? failedRows(list, statuses, acks, archivedIds) : NO_MARKS)
+          // A switched-off surface goes to its idle form: the painter restores
+          // the original links and the title drops its prefix.
+          painter.show(flags.badge ? summary.kind : 'idle', flags.badge ? countFor(summary) : '')
+          title.set(!flags.title || summary.kind === 'idle' ? '' : prefixOf(summary, t(summary.kind)))
         }
 
         ctx.effect(() => ctx.locale.register(NS, WORDS), 'dsh-favicon-status.locale')
@@ -603,14 +800,15 @@ window.__ModuleLoader__.load({
             const React = require?.('react')
             if (ctx.slots === undefined) return release
             const { FailedRowIcon, FailedRowReason } = createFailedSeat(React)
+            const { FeatureSettings } = createSettingsPanel(React)
             // The owner may re-run the registration callback later, so the
             // callback stays guarded too: a throw while building the element
             // would surface outside the slot boundary that catches render errors.
             const guard = Component => props => {
               try {
-                return React.createElement(Component, { ...props, marks: rowMarks, t })
+                return React.createElement(Component, { ...props, marks: rowMarks, settings, locale: ctx.locale, t })
               } catch (error) {
-                console.warn('[dsh-favicon-status] row seat render failed:', error)
+                console.warn('[dsh-favicon-status] seat render failed:', error)
                 return null
               }
             }
@@ -625,10 +823,23 @@ window.__ModuleLoader__.load({
                 console.warn(`[dsh-favicon-status] seat "${seat}" unavailable:`, error)
               }
             }
+            // Keyed seats take a key instead of an id: the owner dispatches it,
+            // and a key another plugin already holds would be replaced.
+            const mountKeyed = (seat, key, Component) => {
+              try {
+                const off = ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, key }, Component))
+                if (typeof off === 'function') offs.push(off)
+              } catch (error) {
+                console.warn(`[dsh-favicon-status] seat "${seat}" unavailable:`, error)
+              }
+            }
             mount('sidebar.session.row.trailing', 'dsh-favicon-status-failed-icon', guard(FailedRowIcon))
             mount('sidebar.session.row.hover', 'dsh-favicon-status-failed-reason', guard(FailedRowReason))
+            // Keyed by the bundle's package name: the Plugins page dispatches
+            // this exact key on the bundle's own page.
+            mountKeyed('plugins.bundle.config', 'dsh-favicon-status', guard(FeatureSettings))
           } catch (error) {
-            console.warn('[dsh-favicon-status] row seats unavailable:', error)
+            console.warn('[dsh-favicon-status] seats unavailable:', error)
             release()
           }
           return release
@@ -641,6 +852,7 @@ window.__ModuleLoader__.load({
             ctx.uiSession.sessionStatus.subscribe(update),
             ctx.locale.subscribe(update),
             ctx.workspaces.list.subscribe(update),
+            settings.subscribe(update),
           ]
           const media = globalThis.matchMedia?.('(prefers-color-scheme: dark)')
           const onScheme = () => { painter.refresh() }
