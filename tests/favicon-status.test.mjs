@@ -1376,3 +1376,13 @@ test('the card root carries the ref that marks clicks inside it as inside', () =
   })
   assert.equal(tree.props.ref, card, 'without it a portaled card would close on its own row click')
 })
+
+test('when the browser refuses to save, earlier switches stay off for the session', () => {
+  const { createSettings } = internals
+  const refusing = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError') } }
+  const settings = createSettings(refusing, null)
+  settings.set({ badge: false })
+  settings.set({ title: false })
+  assert.equal(settings.getSnapshot().badge, false, 'a second flip does not revert the first')
+  assert.equal(settings.getSnapshot().title, false)
+})

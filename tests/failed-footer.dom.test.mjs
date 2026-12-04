@@ -10,7 +10,7 @@ import { JSDOM } from 'jsdom'
 const require = createRequire(import.meta.url)
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
-/** Fresh DOM, fresh React, and the plugin's footer component, per test. */
+/** A fresh DOM and plugin per test; React itself is shared through the module cache. */
 function setup(html = '<div id="root"></div>') {
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { pretendToBeVisual: true })
   const saved = {}

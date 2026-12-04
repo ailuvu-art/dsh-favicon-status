@@ -448,6 +448,9 @@ window.__ModuleLoader__.load({
         }
       }
       let current = read()
+      // While writes are refused, storage holds no record of this tab's
+      // switches, so it must not be read back over them.
+      let persisted = true
       const listeners = new Set()
       const same = (a, b) => Object.keys(DEFAULT_SETTINGS).every(key => a[key] === b[key])
       const notify = () => { for (const fn of listeners) fn() }
@@ -455,6 +458,7 @@ window.__ModuleLoader__.load({
       // Another tab may have written since this one last read: adopt the
       // stored value first, so a write here never reverts a switch flipped there.
       const refresh = () => {
+        if (!persisted) return false
         const stored = read()
         if (same(stored, current)) return false
         current = stored
@@ -469,7 +473,15 @@ window.__ModuleLoader__.load({
           return
         }
         current = next
-        try { box()?.setItem(SETTINGS_KEY, JSON.stringify(current)) } catch { warnUnpersisted() }
+        try {
+          const store = box()
+          if (store === undefined || store === null) throw new Error('no storage')
+          store.setItem(SETTINGS_KEY, JSON.stringify(current))
+          persisted = true
+        } catch {
+          persisted = false
+          warnUnpersisted()
+        }
         notify()
       }
 
@@ -974,7 +986,10 @@ window.__ModuleLoader__.load({
         }, [entries.length])
 
         React.useEffect(() => {
-          if (!shown) return undefined
+          if (!shown) {
+            setBox(null)
+            return undefined
+          }
           const place = () => {
             const element = trigger.current
             if (element === null) return
@@ -1042,7 +1057,7 @@ window.__ModuleLoader__.load({
           h('span', { 'aria-hidden': true, style: { color: TOKENS.error, fontSize: '10px' } }, '\u2715'),
           shortCount(entries.length),
           ),
-           cardVisible
+          cardVisible
             ? (() => {
               const list = renderFailedList(h, {
                 entries,
