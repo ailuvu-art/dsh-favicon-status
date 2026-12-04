@@ -425,8 +425,10 @@ window.__ModuleLoader__.load({
      * @param storage - localStorage-like store; omitted resolves the browser's
      *   own on use, because a browser that blocks storage throws on the
      *   `localStorage` property itself and must not cost the surfaces.
+     * @param events - target of `storage` events from other tabs; omitted uses
+     *   the window.
      */
-    function createSettings(storage) {
+    function createSettings(storage, events = globalThis) {
       let warned = false
       /** Resolve the store on use; a blocked property access reads as no store. */
       const box = () => {
@@ -447,14 +449,35 @@ window.__ModuleLoader__.load({
       }
       let current = read()
       const listeners = new Set()
+      const same = (a, b) => Object.keys(DEFAULT_SETTINGS).every(key => a[key] === b[key])
+      const notify = () => { for (const fn of listeners) fn() }
+
+      // Another tab may have written since this one last read: adopt the
+      // stored value first, so a write here never reverts a switch flipped there.
+      const refresh = () => {
+        const stored = read()
+        if (same(stored, current)) return false
+        current = stored
+        return true
+      }
 
       const set = (patch) => {
+        const changedElsewhere = refresh()
         const next = normalizeSettings({ ...current, ...patch })
-        if (Object.keys(DEFAULT_SETTINGS).every(key => next[key] === current[key])) return
+        if (same(next, current)) {
+          if (changedElsewhere) notify()
+          return
+        }
         current = next
         try { box()?.setItem(SETTINGS_KEY, JSON.stringify(current)) } catch { warnUnpersisted() }
-        for (const fn of listeners) fn()
+        notify()
       }
+
+      const onStorage = (event) => {
+        if (event?.key !== SETTINGS_KEY && event?.key !== null) return
+        if (refresh()) notify()
+      }
+      try { events?.addEventListener?.('storage', onStorage) } catch { /* no cross-tab sync */ }
 
       return {
         getSnapshot: () => current,
@@ -464,6 +487,9 @@ window.__ModuleLoader__.load({
         },
         set,
         reset() { set(DEFAULT_SETTINGS) },
+        dispose() {
+          try { events?.removeEventListener?.('storage', onStorage) } catch { /* nothing to remove */ }
+        },
       }
     }
 
@@ -864,8 +890,9 @@ window.__ModuleLoader__.load({
      * exercised without React. `first` receives the first row, which takes focus
      * when the card opens.
      */
-    function renderFailedList(h, { entries, box, t, first, onPick }) {
+    function renderFailedList(h, { entries, box, t, first, onPick, card }) {
       return h('div', {
+        ref: card,
         role: 'dialog',
         'aria-label': t('failedList.title'),
         style: {
@@ -925,13 +952,18 @@ window.__ModuleLoader__.load({
     function createFailedFooter(React) {
       const h = React.createElement
 
-      function FailedFooter({ failedList, t, open }) {
+      function FailedFooter({ failedList, t, open, useDocumentPortal }) {
         const entries = React.useSyncExternalStore(failedList.subscribe, failedList.getSnapshot, failedList.getSnapshot)
         const [shown, setShown] = React.useState(false)
         const [box, setBox] = React.useState(null)
         const wrap = React.useRef(null)
         const trigger = React.useRef(null)
         const first = React.useRef(null)
+        const card = React.useRef(null)
+        // On a narrow window the sidebar is a transformed, clipped drawer, which
+        // would trap a fixed card inside it; DSH's document portal lifts it out.
+        // A composition without the hook keeps the card in place.
+        const Portal = typeof useDocumentPortal === 'function' ? useDocumentPortal() : null
 
         // An emptied list closes the card, so a later failure cannot re-open it
         // at coordinates captured from an older layout.
@@ -960,6 +992,7 @@ window.__ModuleLoader__.load({
           const onPointer = event => {
             const path = typeof event.composedPath === 'function' ? event.composedPath() : []
             if (wrap.current !== null && path.includes(wrap.current)) return
+            if (card.current !== null && path.includes(card.current)) return
             setShown(false)
           }
           document.addEventListener('keydown', onKey)
@@ -972,11 +1005,12 @@ window.__ModuleLoader__.load({
           }
         }, [shown])
 
-        // Focus lands on the first row, so keyboard and screen-reader users
-        // enter the list rather than the page behind it.
+        // The first row mounts only after the trigger has been measured.
+        // Resizing replaces the coordinates, not the open state or focus.
+        const cardVisible = shown && box !== null && entries.length > 0
         React.useEffect(() => {
-          if (shown) first.current?.focus?.()
-        }, [shown])
+          if (cardVisible) first.current?.focus?.()
+        }, [cardVisible])
 
         if (entries.length === 0) return null
         const label = t('failedList.aria', { n: entries.length })
@@ -1008,14 +1042,18 @@ window.__ModuleLoader__.load({
           h('span', { 'aria-hidden': true, style: { color: TOKENS.error, fontSize: '10px' } }, '\u2715'),
           shortCount(entries.length),
           ),
-          shown && box !== null
-            ? renderFailedList(h, {
-              entries,
-              box,
-              t,
-              first,
-              onPick: id => { setShown(false); open(id) },
-            })
+           cardVisible
+            ? (() => {
+              const list = renderFailedList(h, {
+                entries,
+                box,
+                t,
+                first,
+                card,
+                onPick: id => { setShown(false); open(id) },
+              })
+              return Portal === null ? list : h(Portal, null, list)
+            })()
             : null,
         )
       }
@@ -1167,6 +1205,7 @@ window.__ModuleLoader__.load({
           return () => {
             for (const off of offs) off()
             media?.removeEventListener?.('change', onScheme)
+            settings.dispose()
             painter.release()
             title.dispose()
           }

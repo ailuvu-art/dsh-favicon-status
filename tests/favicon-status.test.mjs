@@ -1336,3 +1336,43 @@ test('the card lists every failure with its title and age', () => {
   rows[1].props.onClick()
   assert.deepEqual(picked, ['b'], 'choosing a row reports its Session id')
 })
+
+test('a switch flipped in another tab is neither lost nor resurrected', () => {
+  const { createSettings } = internals
+  const shared = memoryStorage()
+  const tabA = createSettings(shared)
+  const tabB = createSettings(shared)
+  tabA.set({ badge: false })
+  tabB.set({ title: false })
+  const stored = JSON.parse(shared.dump()['dsh-favicon-status.settings.v1'])
+  assert.equal(stored.badge, false, "tab B's write keeps tab A's choice")
+  assert.equal(stored.title, false)
+  assert.equal(tabB.getSnapshot().badge, false, 'tab B now shows the merged state')
+})
+
+test('a storage event from another tab repaints this one', () => {
+  const { createSettings } = internals
+  const shared = memoryStorage()
+  const handlers = []
+  const target = { addEventListener: (type, fn) => { if (type === 'storage') handlers.push(fn) }, removeEventListener: () => {} }
+  const settings = createSettings(shared, target)
+  let seen = 0
+  settings.subscribe(() => { seen++ })
+  shared.setItem('dsh-favicon-status.settings.v1', JSON.stringify({ badge: false }))
+  for (const fn of handlers) fn({ key: 'dsh-favicon-status.settings.v1' })
+  assert.equal(settings.getSnapshot().badge, false)
+  assert.equal(seen, 1)
+  for (const fn of handlers) fn({ key: 'unrelated' })
+  assert.equal(seen, 1, 'other keys are ignored')
+})
+
+test('the card root carries the ref that marks clicks inside it as inside', () => {
+  const { renderFailedList } = internals
+  const h = (type, props, ...children) => ({ type, props, children })
+  const card = { current: null }
+  const tree = renderFailedList(h, {
+    entries: [{ id: 'a', title: 'A', time: '1m', seq: 1 }],
+    box: { bottom: 10, left: 10 }, t: key => key, first: { current: null }, card, onPick: () => {},
+  })
+  assert.equal(tree.props.ref, card, 'without it a portaled card would close on its own row click')
+})
