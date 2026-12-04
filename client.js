@@ -24,16 +24,13 @@ window.__ModuleLoader__.load({
     const SIZE = 64
     const FRAME_MS = 120
     const FRAMES = 12
-    /**
-     * Feature switches, each on by default so an untouched install behaves
-     * exactly as before. Stored per browser beside the acknowledgment.
-     */
-    const DEFAULT_SETTINGS = { badge: true, title: true, rowMark: true }
     const FEATURES = [
       { key: 'badge', label: 'settings.badge', hint: 'settings.badge.hint' },
       { key: 'title', label: 'settings.title', hint: 'settings.title.hint' },
       { key: 'rowMark', label: 'settings.rowMark', hint: 'settings.rowMark.hint' },
     ]
+    /** Every feature on, so an untouched install behaves exactly as before. */
+    const DEFAULT_SETTINGS = Object.fromEntries(FEATURES.map(feature => [feature.key, true]))
     /** Published when the row mark is switched off, so no seat renders a mark. */
     const NO_MARKS = new Map()
     /** Theme token and fallback per state. */
@@ -330,12 +327,24 @@ window.__ModuleLoader__.load({
     /**
      * Observable switch set persisted in this browser. It notifies only when a
      * switch really flips, so a reset that changes nothing repaints nothing.
-     * @param storage - localStorage-like store; absent storage keeps defaults.
+     * @param storage - localStorage-like store; omitted resolves the browser's
+     *   own on use, because a browser that blocks storage throws on the
+     *   `localStorage` property itself and must not cost the surfaces.
      */
-    function createSettings(storage = globalThis.localStorage) {
+    function createSettings(storage) {
+      let warned = false
+      /** Resolve the store on use; a blocked property access reads as no store. */
+      const box = () => {
+        try { return storage ?? globalThis.localStorage } catch { return undefined }
+      }
+      const warnUnpersisted = () => {
+        if (warned) return
+        warned = true
+        console.warn('[dsh-favicon-status] settings are not persisted: this browser refused the write')
+      }
       const read = () => {
         try {
-          const raw = storage?.getItem(SETTINGS_KEY)
+          const raw = box()?.getItem(SETTINGS_KEY)
           return raw == null ? { ...DEFAULT_SETTINGS } : normalizeSettings(JSON.parse(raw))
         } catch {
           return { ...DEFAULT_SETTINGS }
@@ -348,7 +357,7 @@ window.__ModuleLoader__.load({
         const next = normalizeSettings({ ...current, ...patch })
         if (Object.keys(DEFAULT_SETTINGS).every(key => next[key] === current[key])) return
         current = next
-        try { storage?.setItem(SETTINGS_KEY, JSON.stringify(current)) } catch { /* storage unavailable */ }
+        try { box()?.setItem(SETTINGS_KEY, JSON.stringify(current)) } catch { warnUnpersisted() }
         for (const fn of listeners) fn()
       }
 
@@ -649,18 +658,19 @@ window.__ModuleLoader__.load({
      */
     function createSettingsPanel(React) {
       const h = React.createElement
-      const primary = 'var(--dsw-alias-label-primary)'
-      const secondary = 'var(--dsw-alias-label-secondary)'
-      const tertiary = 'var(--dsw-alias-label-tertiary)'
+      const primary = 'var(--dsw-alias-label-primary, #f2f3f5)'
+      const secondary = 'var(--dsw-alias-label-secondary, #c9cdd2)'
+      const tertiary = 'var(--dsw-alias-label-tertiary, #9aa0a6)'
       const divider = 'var(--dsw-alias-border-l2, rgba(128,128,128,.18))'
 
       /** DSH's own Switch shape: 36×20 track, 16px thumb, state keyed by aria-checked. */
-      function switchTrack(checked, label, onChange) {
+      function switchControl(checked, label, onChange, describedBy) {
         return h('button', {
           type: 'button',
           role: 'switch',
           'aria-checked': checked,
           'aria-label': label,
+          'aria-describedby': describedBy,
           onClick: () => onChange(!checked),
           style: {
             flex: 'none',
@@ -688,8 +698,12 @@ window.__ModuleLoader__.load({
         }))
       }
 
-      function FeatureSettings({ settings, t }) {
+      function FeatureSettings({ settings, t, view }) {
         const flags = React.useSyncExternalStore(settings.subscribe, settings.getSnapshot, settings.getSnapshot)
+        const field = React.useId()
+        // The bundle page asks for the page view; anything else renders nothing
+        // rather than dropping the whole form into a one-line summary cell.
+        if (view !== undefined && view !== 'page') return null
         return h('section', { style: { display: 'flex', flexDirection: 'column' } },
           h('h3', {
             style: { margin: 0, fontSize: '13px', lineHeight: '20px', fontWeight: 600, color: primary },
@@ -709,9 +723,17 @@ window.__ModuleLoader__.load({
           },
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { style: { fontSize: '13px', lineHeight: '18px', color: primary } }, t(feature.label)),
-            h('div', { style: { fontSize: '11.5px', lineHeight: '16px', color: tertiary } }, t(feature.hint)),
+            h('div', {
+              id: `${field}-${feature.key}`,
+              style: { fontSize: '11.5px', lineHeight: '16px', color: tertiary },
+            }, t(feature.hint)),
           ),
-          switchTrack(flags[feature.key], t(feature.label), next => settings.set({ [feature.key]: next })),
+          switchControl(
+            flags[feature.key],
+            t(feature.label),
+            next => settings.set({ [feature.key]: next }),
+            `${field}-${feature.key}`,
+          ),
           )),
           h('button', {
             type: 'button',
@@ -806,7 +828,7 @@ window.__ModuleLoader__.load({
             // would surface outside the slot boundary that catches render errors.
             const guard = Component => props => {
               try {
-                return React.createElement(Component, { ...props, marks: rowMarks, settings, locale: ctx.locale, t })
+                return React.createElement(Component, { ...props, marks: rowMarks, settings, t })
               } catch (error) {
                 console.warn('[dsh-favicon-status] seat render failed:', error)
                 return null
@@ -823,8 +845,9 @@ window.__ModuleLoader__.load({
                 console.warn(`[dsh-favicon-status] seat "${seat}" unavailable:`, error)
               }
             }
-            // Keyed seats take a key instead of an id: the owner dispatches it,
-            // and a key another plugin already holds would be replaced.
+            // Keyed seats take a key instead of an id: the owner dispatches it.
+            // A key another plugin already holds at this priority is rejected,
+            // so this seat is skipped rather than replacing that occupant.
             const mountKeyed = (seat, key, Component) => {
               try {
                 const off = ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, key }, Component))
