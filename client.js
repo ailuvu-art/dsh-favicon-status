@@ -86,6 +86,19 @@ window.__ModuleLoader__.load({
         'failedList.aria': 'Failed sessions: {n}',
         'failedList.now': 'now',
         'settings.reset': 'Reset to defaults',
+        'settings.domainMark': 'Domain mark',
+        'settings.domainMark.hint': 'This site\u2019s own tab icon: a hue from the address plus its letter; upload to replace it.',
+        'domain.heading': 'This domain',
+        'domain.hint': 'Stored for this site, in this browser.',
+        'domain.hue': 'Hue',
+        'domain.hue.auto': 'Auto \u2014 from the address',
+        'domain.letter': 'Letter',
+        'domain.letter.hint': 'Up to two characters; blank keeps the automatic one.',
+        'domain.upload': 'Upload image\u2026',
+        'domain.upload.hint': 'Resized to 64 px and stored here; at most 16 KB.',
+        'domain.clear': 'Clear this domain',
+        'domain.tooLarge': 'Too large after the 64 px resize \u2014 try a smaller image.',
+        'domain.badImage': 'Could not decode that image.',
       },
       vi: {
         red: 'Lỗi', yellow: 'Chờ bạn', green: 'Xong', loading: 'Đang chạy',
@@ -108,6 +121,19 @@ window.__ModuleLoader__.load({
         'failedList.aria': 'Phiên bị lỗi: {n}',
         'failedList.now': 'vừa xong',
         'settings.reset': 'Đặt lại mặc định',
+        'settings.domainMark': 'Dấu miền',
+        'settings.domainMark.hint': 'Biểu tượng tab riêng của trang này: màu lấy từ địa chỉ kèm chữ cái; tải ảnh lên để thay thế.',
+        'domain.heading': 'Miền này',
+        'domain.hint': 'Lưu cho trang này, trong trình duyệt này.',
+        'domain.hue': 'Màu',
+        'domain.hue.auto': 'Tự động \u2014 theo địa chỉ',
+        'domain.letter': 'Chữ',
+        'domain.letter.hint': 'Tối đa hai ký tự; để trống giữ chữ tự động.',
+        'domain.upload': 'Tải ảnh lên\u2026',
+        'domain.upload.hint': 'Thu về 64 px và lưu tại đây; tối đa 16 KB.',
+        'domain.clear': 'Xoá miền này',
+        'domain.tooLarge': 'Sau khi thu 64 px vẫn quá lớn \u2014 hãy thử ảnh nhỏ hơn.',
+        'domain.badImage': 'Không đọc được ảnh đó.',
       },
       'zh-CN': {
         red: '出错', yellow: '待处理', green: '已完成', loading: '进行中',
@@ -130,6 +156,19 @@ window.__ModuleLoader__.load({
         'failedList.aria': '出错的会话：{n}',
         'failedList.now': '刚刚',
         'settings.reset': '恢复默认',
+        'settings.domainMark': '域名标记',
+        'settings.domainMark.hint': '此站点专属的标签图标：颜色取自地址并配一个字母；可上传图片替换。',
+        'domain.heading': '此域名',
+        'domain.hint': '仅为该站点保存在此浏览器中。',
+        'domain.hue': '颜色',
+        'domain.hue.auto': '自动 \u2014 取自地址',
+        'domain.letter': '字母',
+        'domain.letter.hint': '最多两个字符；留空保持自动。',
+        'domain.upload': '上传图片\u2026',
+        'domain.upload.hint': '缩放至 64 px 并保存在本地；最大 16 KB。',
+        'domain.clear': '清除此域名',
+        'domain.tooLarge': '缩放到 64 px 后仍然过大 \u2014 请换更小的图片。',
+        'domain.badImage': '无法解码该图片。',
       },
     }
     // DSH's built-in Chinese id is `zh`; `zh-CN` stays for older clients.
@@ -761,30 +800,35 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The icon's base layer: the domain tile drawn in place, or the loaded
-     * image (uploaded icon or whale) centred — full size, or 40 px for the
-     * spinner's ring to sit around.
+     * Paint the base layer for a `markBase` decision with its loaded image —
+     * the tile drawn in place, or the image (uploaded icon or whale) centred,
+     * full size or 40 px for the spinner's ring. Shared by the tab painter and
+     * the settings preview, so the preview can never drift from the tab.
      */
-    function drawBaseLayer(c, scaled) {
-      if (activeBase !== null && activeBase.mode === 'tile') {
+    function paintBase(c, base, image, scaled) {
+      if (base !== null && base.mode === 'tile') {
         c.save()
         if (scaled) { c.translate(12, 12); c.scale(40 / SIZE, 40 / SIZE) }
-        c.fillStyle = PALETTE[activeBase.hueIndex]
+        c.fillStyle = PALETTE[base.hueIndex]
         roundRectPath(c, 1, 1, SIZE - 2, SIZE - 2, 15)
         c.fill()
         c.fillStyle = '#ffffff'
         c.font = 'bold 34px system-ui, sans-serif'
         c.textAlign = 'center'
         c.textBaseline = 'middle'
-        c.fillText(activeBase.letter, SIZE / 2, SIZE / 2 + 2)
+        c.fillText(base.letter, SIZE / 2, SIZE / 2 + 2)
         c.restore()
         return
       }
-      if (baseImage === null) return
       try {
-        if (scaled) c.drawImage(baseImage, 12, 12, 40, 40)
-        else c.drawImage(baseImage, 0, 0, SIZE, SIZE)
+        if (scaled) c.drawImage(image, 12, 12, 40, 40)
+        else c.drawImage(image, 0, 0, SIZE, SIZE)
       } catch { /* undecodable */ }
+    }
+
+    /** The tab icon's base layer: whatever `show` last set as `activeBase`. */
+    function drawBaseLayer(c, scaled) {
+      paintBase(c, activeBase, baseImage, scaled)
     }
 
     function draw(kind, label, frame) {
@@ -1053,9 +1097,102 @@ window.__ModuleLoader__.load({
         }))
       }
 
-      function FeatureSettings({ settings, t, view }) {
+      function FeatureSettings({ settings, domain, t, view }) {
         const flags = React.useSyncExternalStore(settings.subscribe, settings.getSnapshot, settings.getSnapshot)
+        const mark = React.useSyncExternalStore(domain.subscribe, domain.getSnapshot, domain.getSnapshot)
         const field = React.useId()
+        const [message, setMessage] = React.useState('')
+        const fileRef = React.useRef(null)
+        const canvasRef = React.useRef(null)
+        const host = globalThis.location?.host ?? ''
+        // A live thumbnail of what the tab really draws, from the same painter
+        // code the favicon uses. jsdom has no 2d context; the try/catch makes
+        // the preview a bonus, never a crash.
+        React.useEffect(() => {
+          const canvas = canvasRef.current
+          if (canvas === null) return undefined
+          let cancelled = false
+          const render = image => {
+            if (cancelled) return
+            try {
+              const c = canvas.getContext('2d')
+              if (c === null) return
+              c.clearRect(0, 0, SIZE, SIZE)
+              paintBase(c, markBase({ domainMark: true }, mark, host), image, false)
+            } catch { /* no 2d context here */ }
+          }
+          if (typeof mark.icon === 'string') {
+            try {
+              const image = new Image()
+              image.onload = () => render(image)
+              image.src = mark.icon
+            } catch { /* undecodable */ }
+          } else {
+            render(null)
+          }
+          return () => { cancelled = true }
+        }, [mark.hue, mark.label, mark.icon])
+        /** Read the picked file, fit it into 64 px, and store it under the cap. */
+        const onFile = event => {
+          const file = event.target.files?.[0]
+          event.target.value = '' // re-offering the same file must re-fire change
+          if (file === undefined) return
+          try {
+            const reader = new FileReader()
+            reader.onload = () => {
+              try {
+                const image = new Image()
+                image.onload = () => {
+                  try {
+                    const width = image.naturalWidth
+                    const height = image.naturalHeight
+                    if (width === 0 || height === 0) { setMessage('domain.badImage'); return }
+                    const canvas = document.createElement('canvas')
+                    canvas.width = SIZE
+                    canvas.height = SIZE
+                    const c = canvas.getContext('2d')
+                    if (c === null) { setMessage('domain.badImage'); return }
+                    const scale = Math.min(SIZE / width, SIZE / height)
+                    const w = width * scale
+                    const fh = height * scale
+                    c.drawImage(image, (SIZE - w) / 2, (SIZE - fh) / 2, w, fh)
+                    const url = canvas.toDataURL('image/png')
+                    if (url.length > IDENTITY_LIMIT) { setMessage('domain.tooLarge'); return }
+                    domain.set({ icon: url })
+                    setMessage('')
+                  } catch { setMessage('domain.badImage') }
+                }
+                image.onerror = () => setMessage('domain.badImage')
+                image.src = String(reader.result ?? '')
+              } catch { setMessage('domain.badImage') }
+            }
+            reader.onerror = () => setMessage('domain.badImage')
+            reader.readAsDataURL(file)
+          } catch { setMessage('domain.badImage') }
+        }
+        const swatchStyle = (background, pressed) => ({
+          width: '22px',
+          height: '22px',
+          padding: 0,
+          flex: 'none',
+          cursor: 'pointer',
+          background,
+          border: `1px solid ${divider}`,
+          borderRadius: '7px',
+          boxShadow: pressed ? `0 0 0 2px ${primary}` : 'none',
+        })
+        const actionStyle = {
+          alignSelf: 'flex-start',
+          marginTop: '8px',
+          padding: '4px 10px',
+          fontSize: '12px',
+          lineHeight: '18px',
+          cursor: 'pointer',
+          color: secondary,
+          background: 'transparent',
+          border: `1px solid ${divider}`,
+          borderRadius: '7px',
+        }
         // The bundle page asks for the page view; anything else renders nothing
         // rather than dropping the whole form into a one-line summary cell.
         if (view !== undefined && view !== 'page') return null
@@ -1092,7 +1229,7 @@ window.__ModuleLoader__.load({
           )),
           h('button', {
             type: 'button',
-            onClick: () => settings.reset(),
+            onClick: () => { settings.reset(); setMessage('') },
             style: {
               alignSelf: 'flex-start',
               marginTop: '10px',
@@ -1106,6 +1243,96 @@ window.__ModuleLoader__.load({
               borderRadius: '7px',
             },
           }, t('settings.reset')),
+          flags.domainMark ? h('div', {
+            style: { display: 'flex', flexDirection: 'column', marginTop: '12px', paddingTop: '10px', borderTop: `1px solid ${divider}` },
+          },
+          h('h4', {
+            style: { margin: 0, fontSize: '13px', lineHeight: '20px', fontWeight: 600, color: primary },
+          }, t('domain.heading')),
+          h('p', {
+            style: { margin: '2px 0 4px', fontSize: '11.5px', lineHeight: '16px', color: tertiary },
+          }, t('domain.hint')),
+          h('div', {
+            style: { marginTop: '4px', fontSize: '13px', lineHeight: '18px', color: primary },
+          }, t('domain.hue')),
+          h('div', {
+            role: 'group',
+            'aria-label': t('domain.hue'),
+            style: { display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '6px 0' },
+          },
+          h('button', {
+            type: 'button',
+            'aria-label': t('domain.hue.auto'),
+            title: t('domain.hue.auto'),
+            'aria-pressed': mark.hue === undefined,
+            onClick: () => domain.set({ hue: undefined }),
+            style: swatchStyle(PALETTE[hueIndexFor(host)], mark.hue === undefined),
+          }, h('span', { 'aria-hidden': true, style: { display: 'block' } })),
+          PALETTE.map((hex, index) => h('button', {
+            key: hex,
+            type: 'button',
+            'aria-label': hex,
+            title: hex,
+            'aria-pressed': mark.hue === index,
+            onClick: () => domain.set({ hue: index }),
+            style: swatchStyle(hex, mark.hue === index),
+          }, h('span', { 'aria-hidden': true, style: { display: 'block' } }))),
+          ),
+          h('label', {
+            style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' },
+          },
+          h('span', { style: { fontSize: '13px', lineHeight: '18px', color: primary } }, t('domain.letter')),
+          h('input', {
+            maxLength: 2,
+            value: mark.label ?? '',
+            'aria-label': t('domain.letter'),
+            onChange: event => {
+              const next = event.target.value.replace(/[^a-z0-9]/gi, '').toUpperCase()
+              domain.set({ label: next === '' ? undefined : next })
+            },
+            style: {
+              width: '56px',
+              padding: '4px 8px',
+              fontSize: '12px',
+              lineHeight: '18px',
+              color: primary,
+              background: 'var(--dsw-specific-sidebar-fill, #1b1b1c)',
+              border: `1px solid ${divider}`,
+              borderRadius: '7px',
+              textAlign: 'center',
+              textTransform: 'uppercase',
+            },
+          }),
+          ),
+          h('p', {
+            style: { margin: '2px 0 0', fontSize: '11.5px', lineHeight: '16px', color: tertiary },
+          }, t('domain.letter.hint')),
+          h('div', { style: { display: 'flex', gap: '8px' } },
+            h('button', { type: 'button', onClick: () => fileRef.current?.click(), style: actionStyle }, t('domain.upload')),
+            h('button', { type: 'button', onClick: () => { domain.clear(); setMessage('') }, style: actionStyle }, t('domain.clear')),
+          ),
+          h('input', {
+            type: 'file',
+            accept: 'image/png,image/jpeg,image/webp,image/gif',
+            ref: fileRef,
+            onChange: onFile,
+            style: { display: 'none' },
+          }),
+          h('p', {
+            style: { margin: '2px 0 0', fontSize: '11.5px', lineHeight: '16px', color: tertiary },
+          }, t('domain.upload.hint')),
+          message === '' ? null : h('p', {
+            role: 'alert',
+            style: { margin: '4px 0 0', fontSize: '11.5px', lineHeight: '16px', color: 'var(--dsw-alias-state-error-primary, #e5484d)' },
+          }, t(message)),
+          h('canvas', {
+            ref: canvasRef,
+            width: SIZE,
+            height: SIZE,
+            'aria-hidden': true,
+            style: { width: '32px', height: '32px', marginTop: '6px', borderRadius: '8px', border: `1px solid ${divider}` },
+          }),
+          ) : null,
         )
       }
 

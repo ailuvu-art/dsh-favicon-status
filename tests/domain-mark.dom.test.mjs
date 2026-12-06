@@ -27,6 +27,7 @@ function setup(html = '<div id="root"></div>') {
   const { createRoot } = require('react-dom/client')
 
   let plugin
+  let panel
   dom.window.__ModuleLoader__ = { load: ({ factory }) => { plugin = factory(() => React) } }
   new Function('window', source)(dom.window)
 
@@ -39,7 +40,7 @@ function setup(html = '<div id="root"></div>') {
     locale: { bind: () => key => key, register: () => () => {}, subscribe: () => () => {} },
     slots: {
       inject: (_, fn) => fn(),
-      register: () => {},
+      register: (options, component) => { if (options.name === 'plugins.bundle.config') panel = component },
     },
     get: () => undefined,
     effect: fn => { disposers.push(fn()) },
@@ -54,7 +55,7 @@ function setup(html = '<div id="root"></div>') {
     for (const [key, value] of Object.entries(saved)) globalThis[key] = value
   }
   // apply() publishes its live stores for tests; see the note in client.js.
-  return { dom, React, ReactDOM, root, act, settings: internals.lastApply.settings, domain: internals.lastApply.domain, teardown }
+  return { dom, React, ReactDOM, root, act, panel, settings: internals.lastApply.settings, domain: internals.lastApply.domain, teardown }
 }
 
 test('with the mark on, idle keeps the plugin favicon; off restores the originals', () => {
@@ -78,5 +79,60 @@ test('a settings flip repaints the mark without waiting for a Session tick', () 
     assert.ok(link, 'owned from the first update')
     env.act(() => env.domain.set({ label: 'P' }))
     assert.ok(doc.querySelector('link[rel~="icon"]#dsh-favicon-status'), 'a domain-store change keeps ownership')
+  } finally { env.teardown() }
+})
+
+test('the This-domain section edits the per-origin store', () => {
+  const env = setup()
+  try {
+    // The seat is the guarded wrapper: it renders with the live stores apply()
+    // created, so assertions read the same store the painter subscribes to.
+    env.act(() => env.root.render(env.panel({ view: 'page' })))
+    const doc = env.dom.window.document
+    const heading = [...doc.querySelectorAll('h4')].find(node => node.textContent === 'domain.heading')
+    assert.ok(heading, 'the section renders its heading under the switches')
+    const hueGroup = doc.querySelector('[role="group"][aria-label="domain.hue"]')
+    assert.ok(hueGroup, 'the hue row renders')
+    const swatches = [...hueGroup.querySelectorAll('button')]
+    assert.equal(swatches.length, 9, 'Auto plus the eight palette swatches')
+    assert.equal(swatches[0].getAttribute('aria-label'), 'domain.hue.auto')
+    assert.equal(swatches[0].getAttribute('aria-pressed'), 'true', 'Auto starts pressed')
+    assert.ok(swatches.slice(1).every(b => /^#[0-9a-f]{6}$/i.test(b.getAttribute('aria-label') ?? '')),
+      'every swatch labels itself with its hex')
+
+    env.act(() => swatches[7].click())        // PALETTE[6] = #bf5af2
+    assert.deepEqual(env.domain.getSnapshot(), { hue: 6 }, 'the swatch writes the hue')
+    env.act(() => swatches[0].click())        // Auto
+    assert.deepEqual(env.domain.getSnapshot(), {}, 'Auto clears the hue override')
+
+    const letter = doc.querySelector('input')
+    assert.ok(letter, 'the letter input renders')
+    // React shadows the value property to dedupe change events; the native
+    // setter is the only way a synthesized event looks like real typing.
+    const setValue = Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype, 'value').set
+    setValue.call(letter, 'p9!')
+    env.act(() => letter.dispatchEvent(new env.dom.window.Event('input', { bubbles: true })))
+    assert.deepEqual(env.domain.getSnapshot(), { label: 'P9' }, 'the input clips to two alphanumerics, uppercased')
+
+    env.act(() => swatches[7].click())
+    assert.deepEqual(env.domain.getSnapshot(), { hue: 6, label: 'P9' }, 'hue and label compose, neither drops the other')
+
+    const clear = [...doc.querySelectorAll('button')].find(node => node.textContent === 'domain.clear')
+    assert.ok(clear, 'the Clear button renders')
+    env.act(() => clear.click())
+    assert.deepEqual(env.domain.getSnapshot(), {}, 'Clear empties the per-origin store')
+  } finally { env.teardown() }
+})
+
+test('the This-domain section follows the feature switch', () => {
+  const env = setup()
+  try {
+    env.act(() => env.root.render(env.panel({ view: 'page' })))
+    const doc = env.dom.window.document
+    assert.ok(doc.querySelector('[role="group"][aria-label="domain.hue"]'), 'the feature defaults on')
+    env.act(() => env.settings.set({ domainMark: false }))
+    assert.ok(!doc.querySelector('[role="group"][aria-label="domain.hue"]'), 'the switch hides the whole section')
+    env.act(() => env.settings.set({ domainMark: true }))
+    assert.ok(doc.querySelector('[role="group"][aria-label="domain.hue"]'), 'and brings it back')
   } finally { env.teardown() }
 })
