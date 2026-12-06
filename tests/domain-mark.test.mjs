@@ -86,3 +86,11 @@ test('store merges, clears, persists, and survives a throwing browser', () => {
   privateStore.set({ hue: 2 })
   assert.deepEqual(privateStore.getSnapshot(), { hue: 2 })
 })
+
+test('markBase: off is null, on is tile or icon, overrides win', () => {
+  const { markBase } = internals
+  assert.equal(markBase({ domainMark: false }, {}, 'dsh-prod.team'), null)
+  assert.deepEqual(markBase({ domainMark: true }, {}, 'dsh-prod.team'), { mode: 'tile', hueIndex: 1, letter: 'D' })
+  assert.deepEqual(markBase({ domainMark: true }, { hue: 6, label: 'P' }, 'dsh-prod.team'), { mode: 'tile', hueIndex: 6, letter: 'P' })
+  assert.deepEqual(markBase({ domainMark: true }, { icon: OK_ICON }, 'dsh-prod.team'), { mode: 'icon', href: OK_ICON })
+})

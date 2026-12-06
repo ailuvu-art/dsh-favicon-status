@@ -32,6 +32,7 @@ window.__ModuleLoader__.load({
       { key: 'title', label: 'settings.title', hint: 'settings.title.hint' },
       { key: 'rowMark', label: 'settings.rowMark', hint: 'settings.rowMark.hint' },
       { key: 'failedList', label: 'settings.failedList', hint: 'settings.failedList.hint' },
+      { key: 'domainMark', label: 'settings.domainMark', hint: 'settings.domainMark.hint' },
     ]
     /** Every feature on, so an untouched install behaves exactly as before. */
     const DEFAULT_SETTINGS = Object.fromEntries(FEATURES.map(feature => [feature.key, true]))
@@ -162,6 +163,19 @@ window.__ModuleLoader__.load({
       if (!/[a-z]/i.test(host)) return 'D'
       const match = host.match(/[a-z0-9]/i)
       return (match ? match[0] : 'D').toUpperCase()
+    }
+
+    /**
+     * The base layer the tab icon draws: the per-domain tile, an uploaded
+     * icon, or — when the feature is off — `null` for the original whale.
+     * @param flags - the feature switches (`domainMark` gates the mark).
+     * @param domain - this origin's store value (`hue`, `label`, `icon`).
+     * @param host - the origin's hostname.
+     */
+    function markBase(flags, domain, host) {
+      if (!flags.domainMark) return null
+      if (typeof domain.icon === 'string') return { mode: 'icon', href: domain.icon }
+      return { mode: 'tile', hueIndex: domain.hue ?? hueIndexFor(host), letter: domain.label || letterFor(host) }
     }
 
     /** Ids of every Session some listed Session records as its subagent child. */
@@ -702,6 +716,8 @@ window.__ModuleLoader__.load({
 
     let baseImage = null
     let baseHref = ''
+    /** The current base layer, owned by the painter's `show`; null = whale. */
+    let activeBase = null
 
     function isDark() {
       return globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches === true
@@ -734,17 +750,53 @@ window.__ModuleLoader__.load({
       image.src = href
     }
 
+    function roundRectPath(c, x, y, w, h, r) {
+      c.beginPath()
+      c.moveTo(x + r, y)
+      c.arcTo(x + w, y, x + w, y + h, r)
+      c.arcTo(x + w, y + h, x, y + h, r)
+      c.arcTo(x, y + h, x, y, r)
+      c.arcTo(x, y, x + w, y, r)
+      c.closePath()
+    }
+
+    /**
+     * The icon's base layer: the domain tile drawn in place, or the loaded
+     * image (uploaded icon or whale) centred — full size, or 40 px for the
+     * spinner's ring to sit around.
+     */
+    function drawBaseLayer(c, scaled) {
+      if (activeBase !== null && activeBase.mode === 'tile') {
+        c.save()
+        if (scaled) { c.translate(12, 12); c.scale(40 / SIZE, 40 / SIZE) }
+        c.fillStyle = PALETTE[activeBase.hueIndex]
+        roundRectPath(c, 1, 1, SIZE - 2, SIZE - 2, 15)
+        c.fill()
+        c.fillStyle = '#ffffff'
+        c.font = 'bold 34px system-ui, sans-serif'
+        c.textAlign = 'center'
+        c.textBaseline = 'middle'
+        c.fillText(activeBase.letter, SIZE / 2, SIZE / 2 + 2)
+        c.restore()
+        return
+      }
+      if (baseImage === null) return
+      try {
+        if (scaled) c.drawImage(baseImage, 12, 12, 40, 40)
+        else c.drawImage(baseImage, 0, 0, SIZE, SIZE)
+      } catch { /* undecodable */ }
+    }
+
     function draw(kind, label, frame) {
       const canvas = document.createElement('canvas')
       canvas.width = SIZE
       canvas.height = SIZE
       const c = canvas.getContext('2d')
       if (c === null) return null
-      const color = colorOf(kind)
+      // `idle` has no status colour — the bare base layer is the whole icon.
+      const color = kind === 'idle' ? '' : colorOf(kind)
       if (kind === 'loading') {
-        if (baseImage !== null) {
-          try { c.drawImage(baseImage, 12, 12, 40, 40) } catch { /* undecodable */ }
-        }
+        drawBaseLayer(c, true)
         c.lineWidth = 7
         c.lineCap = 'round'
         c.strokeStyle = 'rgba(128,128,128,.25)'
@@ -752,10 +804,11 @@ window.__ModuleLoader__.load({
         const start = (frame / FRAMES) * Math.PI * 2 - Math.PI / 2
         c.strokeStyle = color
         c.beginPath(); c.arc(32, 32, 27, start, start + Math.PI * 0.6); c.stroke()
+      } else if (kind === 'idle') {
+        // Idle with a mark: the domain icon alone carries the tab.
+        drawBaseLayer(c, false)
       } else {
-        if (baseImage !== null) {
-          try { c.drawImage(baseImage, 0, 0, SIZE, SIZE) } catch { /* undecodable */ }
-        }
+        drawBaseLayer(c, false)
         const r = label === '' ? 15 : 19
         const x = SIZE - r - 1
         const y = SIZE - r - 1
@@ -784,6 +837,9 @@ window.__ModuleLoader__.load({
       let timer
       let frame = 0
       let current = { kind: 'idle', label: '' }
+      let whaleHref = null
+
+      const sameBase = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
       function originals() {
         return [...document.querySelectorAll('link[rel~="icon"]')].filter(el => el.id !== LINK_ID)
@@ -792,13 +848,23 @@ window.__ModuleLoader__.load({
       function takeOver() {
         if (link !== null) return
         detached = originals().map(el => ({ el, parent: el.parentNode, next: el.nextSibling }))
-        loadBase(pickOriginalHref(detached.map(d => d.el)), () => repaint())
+        whaleHref = pickOriginalHref(detached.map(d => d.el))
+        if (activeBase === null) loadBase(whaleHref, () => repaint())
         for (const d of detached) d.el.remove()
         link = document.createElement('link')
         link.id = LINK_ID
         link.rel = 'icon'
         link.type = 'image/png'
         document.head.appendChild(link)
+      }
+
+      /** Load the image the current base needs: the uploaded icon, or the whale. */
+      function syncBaseImage() {
+        if (activeBase !== null && activeBase.mode === 'icon') {
+          if (baseHref !== activeBase.href) loadBase(activeBase.href, () => repaint())
+        } else if (activeBase === null && baseHref !== whaleHref) {
+          loadBase(whaleHref, () => repaint())
+        }
       }
 
       function stopTimer() {
@@ -819,16 +885,22 @@ window.__ModuleLoader__.load({
       }
 
       function repaint() {
-        if (link === null || current.kind === 'idle') return
+        if (link === null) return
+        // Idle without a mark owns nothing to draw; idle with one draws the mark.
+        if (current.kind === 'idle' && activeBase === null) return
         const url = draw(current.kind, current.label, frame)
         if (url !== null) link.href = url
       }
 
-      function show(kind, label) {
-        if (kind === current.kind && label === current.label) return
-        if (kind === 'idle') { release(); return }
+      function show(kind, label, nextBase = null) {
+        if (kind === current.kind && label === current.label && sameBase(activeBase, nextBase)) return
+        activeBase = nextBase
+        // The 0.4.0 contract: idle without a mark hands the tab back. With a
+        // mark, the plugin keeps ownership and the icon carries the domain.
+        if (kind === 'idle' && activeBase === null) { release(); return }
         current = { kind, label }
         takeOver()
+        syncBaseImage()
         if (kind === 'loading') {
           if (timer === undefined) timer = setInterval(() => { frame = (frame + 1) % FRAMES; repaint() }, FRAME_MS)
         } else {
@@ -842,7 +914,7 @@ window.__ModuleLoader__.load({
         const { kind, label } = current
         release()
         baseHref = ''
-        show(kind, label)
+        show(kind, label, activeBase)
       }
 
       return { show, release, repaint, refresh }
@@ -1235,6 +1307,7 @@ window.__ModuleLoader__.load({
       normalizeSettings, createSettings,
       PALETTE, fnv1a, hueIndexFor, letterFor,
       DOMAIN_KEY, IDENTITY_LIMIT, normalizeDomain, createDomainStore,
+      markBase,
     }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
@@ -1247,6 +1320,10 @@ window.__ModuleLoader__.load({
         const rowMarks = createRowMarks()
         const failedList = createEntryList()
         const settings = createSettings()
+        const domain = createDomainStore()
+        // Test-only handle: the DOM suite flips these stores through the same
+        // instances the effect subscribes to, not through parallel copies.
+        internals.lastApply = { settings, domain }
         const t = ctx.locale.bind(NS)
         let acks = readAcks()
         let initialized = acks !== null
@@ -1289,7 +1366,11 @@ window.__ModuleLoader__.load({
           failedList.publish(flags.failedList ? failedEntries(list, broken, Date.now(), t('failedList.now')) : NO_ENTRIES)
           // A switched-off surface goes to its idle form: the painter restores
           // the original links and the title drops its prefix.
-          painter.show(flags.badge ? summary.kind : 'idle', flags.badge ? countFor(summary) : '')
+          painter.show(
+            flags.badge ? summary.kind : 'idle',
+            flags.badge ? countFor(summary) : '',
+            markBase(flags, domain.getSnapshot(), globalThis.location?.host ?? ''),
+          )
           title.set(!flags.title || summary.kind === 'idle' ? '' : prefixOf(summary, t(summary.kind)))
         }
 
@@ -1317,7 +1398,7 @@ window.__ModuleLoader__.load({
             const guard = Component => props => {
               try {
                 return React.createElement(Component, {
-                  ...props, marks: rowMarks, failedList, settings, open: openSession, t,
+                  ...props, marks: rowMarks, failedList, settings, domain, open: openSession, t,
                 })
               } catch (error) {
                 console.warn('[dsh-favicon-status] seat render failed:', error)
@@ -1367,6 +1448,7 @@ window.__ModuleLoader__.load({
             ctx.locale.subscribe(update),
             ctx.workspaces.list.subscribe(update),
             settings.subscribe(update),
+            domain.subscribe(update),
           ]
           const media = globalThis.matchMedia?.('(prefers-color-scheme: dark)')
           const onScheme = () => { painter.refresh() }
@@ -1376,6 +1458,7 @@ window.__ModuleLoader__.load({
             for (const off of offs) off()
             media?.removeEventListener?.('change', onScheme)
             settings.dispose()
+            domain.dispose()
             painter.release()
             title.dispose()
           }

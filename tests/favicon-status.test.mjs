@@ -549,7 +549,7 @@ test('plugin registers both row seats with their locale words', () => {
   }
 })
 
-test('opening a failed Session clears row marks and the favicon in the same update', () => {
+test('opening a failed Session clears the prefix and row mark at once; the mark keeps the tab', () => {
   const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const prevDocument = globalThis.document
   const prevMutationObserver = globalThis.MutationObserver
@@ -567,7 +567,10 @@ test('opening a failed Session clears row marks and the favicon in the same upda
     appendChild(el) { this.children.push(el) },
   }
   const faviconLink = () => head.children.find(el => el.rel === 'icon')
-  const context = { drawImage() {}, beginPath() {}, arc() {}, stroke() {}, fill() {}, fillText() {} }
+  const context = {
+    drawImage() {}, beginPath() {}, moveTo() {}, arcTo() {}, closePath() {},
+    arc() {}, stroke() {}, fill() {}, fillText() {}, save() {}, restore() {}, translate() {}, scale() {},
+  }
   globalThis.document = {
     get title() { return titleState.value },
     set title(v) { titleState.value = v },
@@ -626,7 +629,11 @@ test('opening a failed Session clears row marks and the favicon in the same upda
     sessionsList.set(list([row('a', { retainedBy: { mainView: 1 } })], { a: { seq: 5, code: 'E' } }))
     assert.equal(titleState.value, 'Home — DeepSeek Harness', 'the title prefix is cleared too')
     assert.equal(rowMarks.getSnapshot().has('a'), false, 'the row mark is cleared too')
-    assert.equal(faviconLink(), undefined, 'the painted favicon link is released with the mark')
+    // The domain mark owns the tab in every state: the ack repaints it as the
+    // bare domain icon instead of releasing the link.
+    assert.equal(faviconLink()?.href, 'data:image/png;base64,AAAA', 'the bare domain mark repaints in the same update')
+    internals.lastApply.settings.set({ domainMark: false })
+    assert.equal(faviconLink(), undefined, 'with the mark off the painted link is released as before')
   } finally {
     if (prevStorageDesc !== undefined) Object.defineProperty(globalThis, 'localStorage', prevStorageDesc)
     else delete globalThis.localStorage
@@ -865,13 +872,14 @@ function memoryStorage(entries = {}) {
 
 test('stored switches keep defaults for missing fields and drop junk', () => {
   const { normalizeSettings } = internals
-  assert.deepEqual(normalizeSettings(undefined), { badge: true, title: true, rowMark: true, failedList: true })
-  assert.deepEqual(normalizeSettings(null), { badge: true, title: true, rowMark: true, failedList: true })
-  assert.deepEqual(normalizeSettings([]), { badge: true, title: true, rowMark: true, failedList: true })
-  assert.deepEqual(normalizeSettings({ badge: false }), { badge: false, title: true, rowMark: true, failedList: true })
+  const defaults = { badge: true, title: true, rowMark: true, failedList: true, domainMark: true }
+  assert.deepEqual(normalizeSettings(undefined), defaults)
+  assert.deepEqual(normalizeSettings(null), defaults)
+  assert.deepEqual(normalizeSettings([]), defaults)
+  assert.deepEqual(normalizeSettings({ badge: false }), { ...defaults, badge: false })
   assert.deepEqual(
     normalizeSettings({ badge: 'no', title: 0, rowMark: null, extra: true }),
-    { badge: true, title: true, rowMark: true, failedList: true },
+    defaults,
     'non-booleans fall back and unknown keys are dropped',
   )
 })
@@ -879,16 +887,16 @@ test('stored switches keep defaults for missing fields and drop junk', () => {
 test('a fresh browser starts with every feature on', () => {
   const { createSettings } = internals
   const settings = createSettings(memoryStorage())
-  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true, failedList: true })
+  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true, failedList: true, domainMark: true })
 })
 
 test('an unreadable store falls back to defaults instead of throwing', () => {
   const { createSettings } = internals
   assert.deepEqual(createSettings(memoryStorage({ 'dsh-favicon-status.settings.v1': '{oops' })).getSnapshot(),
-    { badge: true, title: true, rowMark: true, failedList: true })
+    { badge: true, title: true, rowMark: true, failedList: true, domainMark: true })
   const hostile = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
   const settings = createSettings(hostile)
-  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true, failedList: true })
+  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true, failedList: true, domainMark: true })
   assert.doesNotThrow(() => { settings.set({ badge: false }) }, 'a refused write still applies in memory')
   assert.equal(settings.getSnapshot().badge, false)
 })
@@ -900,8 +908,9 @@ test('flipping a switch persists it and notifies once', () => {
   const seen = []
   const off = settings.subscribe(() => seen.push(settings.getSnapshot()))
   settings.set({ title: false })
-  assert.deepEqual(settings.getSnapshot(), { badge: true, title: false, rowMark: true, failedList: true })
-  assert.deepEqual(JSON.parse(storage.dump()['dsh-favicon-status.settings.v1']), { badge: true, title: false, rowMark: true, failedList: true })
+  assert.deepEqual(settings.getSnapshot(), { badge: true, title: false, rowMark: true, failedList: true, domainMark: true })
+  assert.deepEqual(JSON.parse(storage.dump()['dsh-favicon-status.settings.v1']),
+    { badge: true, title: false, rowMark: true, failedList: true, domainMark: true })
   assert.equal(seen.length, 1)
   settings.set({ title: false })
   assert.equal(seen.length, 1, 'a write that changes nothing does not repaint')
@@ -917,9 +926,9 @@ test('reset restores every feature and only notifies a changed store', () => {
   const settings = createSettings(store)
   const seen = []
   settings.subscribe(() => seen.push(settings.getSnapshot()))
-  assert.deepEqual(settings.getSnapshot(), { badge: false, title: false, rowMark: false, failedList: false })
+  assert.deepEqual(settings.getSnapshot(), { badge: false, title: false, rowMark: false, failedList: false, domainMark: true })
   settings.reset()
-  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true, failedList: true })
+  assert.deepEqual(settings.getSnapshot(), { badge: true, title: true, rowMark: true, failedList: true, domainMark: true })
   assert.equal(seen.length, 1)
   settings.reset()
   assert.equal(seen.length, 1, 'resetting an untouched store notifies nothing')
@@ -974,13 +983,13 @@ test('the settings panel renders one switch per feature and writes the browser s
     }
     walk(tree)
     assert.deepEqual(switches.map(node => node.props['aria-label']).sort(),
-      ['settings.badge', 'settings.failedList', 'settings.rowMark', 'settings.title'], 'one switch per feature')
+      ['settings.badge', 'settings.domainMark', 'settings.failedList', 'settings.rowMark', 'settings.title'], 'one switch per feature')
     assert.ok(switches.every(node => node.props['aria-checked'] === true), 'every feature starts on')
 
     const titleSwitch = switches.find(node => node.props['aria-label'] === 'settings.title')
     titleSwitch.props.onClick()
     const written = JSON.parse(storage.dump()['dsh-favicon-status.settings.v1'])
-    assert.deepEqual(written, { badge: true, title: false, rowMark: true, failedList: true }, 'the switch writes the store')
+    assert.deepEqual(written, { badge: true, title: false, rowMark: true, failedList: true, domainMark: true }, 'the switch writes the store')
 
     const rerendered = panel.Component({ t: key => key })
     const reloadedTree = rerendered.type(rerendered.props)
@@ -1057,7 +1066,7 @@ test('a browser that throws on localStorage still paints every surface', () => {
   }
 })
 
-test('switches turn the three surfaces off and on again in one update', () => {
+test('switches turn every surface off and on again in one update', () => {
   const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const prevDocument = globalThis.document
   const prevMutationObserver = globalThis.MutationObserver
@@ -1127,13 +1136,16 @@ test('switches turn the three surfaces off and on again in one update', () => {
     switchFor('settings.title').props.onClick()
     assert.equal(titleState.value, 'Home — DeepSeek Harness', 'the title switch clears the prefix at once')
     switchFor('settings.badge').props.onClick()
-    assert.equal(removed.length, 1, 'the badge switch puts the original icon back')
+    assert.equal(removed.length, 0, 'with the mark on the tab stays owned while idle')
+    switchFor('settings.domainMark').props.onClick()
+    assert.equal(removed.length, 1, 'the mark off hands the original icon back')
     switchFor('settings.rowMark').props.onClick()
     assert.equal(mark(), null, 'the mark switch removes the row mark')
 
     switchFor('settings.title').props.onClick()
     switchFor('settings.badge').props.onClick()
     switchFor('settings.rowMark').props.onClick()
+    switchFor('settings.domainMark').props.onClick()
     assert.equal(titleState.value, '\u2715 1 red \u00b7 Home — DeepSeek Harness', 'the prefix comes back')
     assert.equal(links.length, 2, 'the favicon is taken over again')
     assert.notEqual(mark(), null, 'the mark comes back')
