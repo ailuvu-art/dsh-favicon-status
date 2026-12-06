@@ -46,3 +46,43 @@ test('letter comes from the hostname, with a fallback', () => {
   assert.equal(letterFor('192.168.1.10'), 'D')
   assert.equal(letterFor(''), 'D')
 })
+
+const OK_ICON = 'data:image/png;base64,' + globalThis.btoa('tiny')
+
+test('normalizeDomain keeps only valid fields', () => {
+  const { normalizeDomain } = internals
+  assert.deepEqual(normalizeDomain({ hue: 3, label: 'p9', icon: OK_ICON }), { hue: 3, label: 'P9', icon: OK_ICON })
+  assert.deepEqual(normalizeDomain({ hue: 8, label: 'toolong', icon: 'data:image/gif;base64,AAAA' }), { label: 'TO' })
+  assert.deepEqual(normalizeDomain({ hue: 1.5, label: '!!' }), {})
+  assert.deepEqual(normalizeDomain(null), {})
+  assert.deepEqual(normalizeDomain({ label: ' 9a ' }), { label: '9A' })
+})
+
+test('oversized icons are dropped', () => {
+  const { normalizeDomain, IDENTITY_LIMIT } = internals
+  const big = 'data:image/png;base64,' + globalThis.btoa('x'.repeat(IDENTITY_LIMIT + 1))
+  assert.deepEqual(normalizeDomain({ icon: big }), {})
+})
+
+test('store merges, clears, persists, and survives a throwing browser', () => {
+  const saved = new Map()
+  const storage = { getItem: k => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: k => saved.delete(k) }
+  const store = internals.createDomainStore(storage)
+  let seen = []
+  store.subscribe(v => seen.push(v))
+  store.set({ label: 'p' })
+  assert.deepEqual(store.getSnapshot(), { label: 'P' })
+  store.set({ hue: 3 })
+  store.set({ hue: undefined })        // an explicit undefined patch field clears it
+  assert.deepEqual(store.getSnapshot(), { label: 'P' })
+  assert.deepEqual(JSON.parse(saved.get('dsh-favicon-status.domain.v1')), { label: 'P' })
+  const afterFirst = seen.length
+  store.set({ label: 'P' })            // no change → no notification
+  assert.equal(seen.length, afterFirst)
+  store.clear()
+  assert.deepEqual(store.getSnapshot(), {})
+  const broken = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('blocked') } }
+  const privateStore = internals.createDomainStore(broken)
+  privateStore.set({ hue: 2 })
+  assert.deepEqual(privateStore.getSnapshot(), { hue: 2 })
+})

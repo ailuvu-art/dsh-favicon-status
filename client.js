@@ -19,6 +19,9 @@ window.__ModuleLoader__.load({
     const PROJECTION_KEY = 'faviconTurnOutcome'
     const STORAGE_KEY = 'dsh-favicon-status.ack.v1'
     const SETTINGS_KEY = 'dsh-favicon-status.settings.v1'
+    const DOMAIN_KEY = 'dsh-favicon-status.domain.v1'
+    /** Decoded-byte ceiling for an uploaded icon: a 64 px PNG is a few KB. */
+    const IDENTITY_LIMIT = 16384
     const LINK_ID = 'dsh-favicon-status'
     const NS = 'dsh-favicon-status'
     const SIZE = 64
@@ -533,6 +536,122 @@ window.__ModuleLoader__.load({
         },
         set,
         reset() { set(DEFAULT_SETTINGS) },
+        dispose() {
+          try { events?.removeEventListener?.('storage', onStorage) } catch { /* nothing to remove */ }
+        },
+      }
+    }
+
+    // ---------- domain mark store ----------
+
+    /**
+     * Coerce stored or partial domain data: only fields the mark can actually
+     * draw survive, so a hand-edited or stale store cannot break the tab icon.
+     * An explicit `undefined` field clears it.
+     * @param value - parsed store contents or a UI patch.
+     */
+    function normalizeDomain(value) {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return {}
+      const out = {}
+      if (Number.isInteger(value.hue) && value.hue >= 0 && value.hue < PALETTE.length) out.hue = value.hue
+      if (typeof value.label === 'string') {
+        const label = value.label.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase()
+        if (label !== '') out.label = label
+      }
+      if (typeof value.icon === 'string' && value.icon.startsWith('data:image/png;base64,')) {
+        try {
+          if (globalThis.atob(value.icon.slice(22)).length <= IDENTITY_LIMIT) out.icon = value.icon
+        } catch { /* malformed base64: dropped */ }
+      }
+      return out
+    }
+
+    /**
+     * Observable per-origin mark data, persisted beside the switches. Same
+     * contract as `createSettings`: notify on real change only, keep working
+     * from memory when the browser refuses storage, and adopt writes from
+     * other tabs.
+     * @param storage - localStorage-like store; omitted resolves the browser's
+     *   own on use, because a browser that blocks storage throws on the
+     *   `localStorage` property itself.
+     * @param events - target of `storage` events from other tabs.
+     */
+    function createDomainStore(storage, events = globalThis) {
+      let warned = false
+      const box = () => {
+        try { return storage ?? globalThis.localStorage } catch { return undefined }
+      }
+      const warnUnpersisted = () => {
+        if (warned) return
+        warned = true
+        console.warn('[dsh-favicon-status] the domain mark is not persisted: this browser refused the write')
+      }
+      const read = () => {
+        try {
+          const raw = box()?.getItem(DOMAIN_KEY)
+          return raw == null ? {} : normalizeDomain(JSON.parse(raw))
+        } catch {
+          return {}
+        }
+      }
+      let current = read()
+      let persisted = true
+      const listeners = new Set()
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+      const notify = () => { for (const fn of listeners) fn() }
+      const refresh = () => {
+        if (!persisted) return false
+        const stored = read()
+        if (same(stored, current)) return false
+        current = stored
+        return true
+      }
+      const write = () => {
+        try {
+          const store = box()
+          if (store === undefined || store === null) throw new Error('no storage')
+          store.setItem(DOMAIN_KEY, JSON.stringify(current))
+          persisted = true
+        } catch {
+          persisted = false
+          warnUnpersisted()
+        }
+      }
+      const set = (patch) => {
+        const changedElsewhere = refresh()
+        const next = normalizeDomain({ ...current, ...patch })
+        if (same(next, current)) {
+          if (changedElsewhere) notify()
+          return
+        }
+        current = next
+        write()
+        notify()
+      }
+      const clear = () => {
+        const changedElsewhere = refresh()
+        if (same({}, current)) {
+          if (changedElsewhere) notify()
+          return
+        }
+        current = {}
+        write()
+        notify()
+      }
+      const onStorage = (event) => {
+        if (event?.key !== DOMAIN_KEY && event?.key !== null) return
+        if (refresh()) notify()
+      }
+      try { events?.addEventListener?.('storage', onStorage) } catch { /* no cross-tab sync */ }
+
+      return {
+        getSnapshot: () => current,
+        subscribe(fn) {
+          listeners.add(fn)
+          return () => { listeners.delete(fn) }
+        },
+        set,
+        clear,
         dispose() {
           try { events?.removeEventListener?.('storage', onStorage) } catch { /* nothing to remove */ }
         },
@@ -1115,6 +1234,7 @@ window.__ModuleLoader__.load({
       createRowMarks, createEntryList, failedEntries, relativeTime, placePopover, renderFailedList,
       normalizeSettings, createSettings,
       PALETTE, fnv1a, hueIndexFor, letterFor,
+      DOMAIN_KEY, IDENTITY_LIMIT, normalizeDomain, createDomainStore,
     }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
