@@ -52,6 +52,12 @@ window.__ModuleLoader__.load({
       green: ['--dsw-alias-state-success-primary', '#30a46c'],
       loading: ['--dsw-alias-brand-primary', '#3e8cf0'],
     }
+    /**
+     * Fixed identity hues for the per-domain mark (spec 2026-12-06): eight
+     * vivid colours that stay clear of the four status hues above, and do not
+     * change with the theme — recognition beats colour-harmony.
+     */
+    const PALETTE = ['#f76b15', '#97d013', '#12a594', '#0091d3', '#5e5ce6', '#7c5cff', '#bf5af2', '#d6409f']
     const SYMBOL = { red: '\u2715 ', yellow: '\u26a0 ', green: '\u2713 ', loading: '\u25cf ' }
     const SEPARATOR = ' \u00b7 '
     const WORDS = {
@@ -126,6 +132,34 @@ window.__ModuleLoader__.load({
     WORDS.zh = WORDS['zh-CN']
 
     // ---------- pure state ----------
+
+    // ---------- domain identity ----------
+
+    /** 32-bit FNV-1a: a tiny stable hash for picking a domain's hue. */
+    function fnv1a(text) {
+      let h = 2166136261
+      for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i)
+        h = Math.imul(h, 16777619)
+      }
+      return h >>> 0
+    }
+
+    /** Palette index for a host: same domain, same hue, on every reload. */
+    function hueIndexFor(host) {
+      return fnv1a(host) % PALETTE.length
+    }
+
+    /**
+     * The tile's letter: the first alphanumeric character of the host,
+     * uppercased. A host with no letters at all (a bare IP) shows 'D' — a
+     * leading digit carries no identity (spec 2026-12-06, rule 1).
+     */
+    function letterFor(host) {
+      if (!/[a-z]/i.test(host)) return 'D'
+      const match = host.match(/[a-z0-9]/i)
+      return (match ? match[0] : 'D').toUpperCase()
+    }
 
     /** Ids of every Session some listed Session records as its subagent child. */
     function subagentIds(list) {
@@ -1080,6 +1114,7 @@ window.__ModuleLoader__.load({
       summarize, countFor, prefixOf, visibleSessions, isMainSession, subagentIds, isFailed, failureText, failedRows,
       createRowMarks, createEntryList, failedEntries, relativeTime, placePopover, renderFailedList,
       normalizeSettings, createSettings,
+      PALETTE, fnv1a, hueIndexFor, letterFor,
     }
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
