@@ -956,9 +956,14 @@ window.__ModuleLoader__.load({
       /** Redraw after colors or the base mark changed. */
       function refresh() {
         const { kind, label } = current
+        const base = activeBase
+        // `release()` resets `current` to idle and drops the link; clearing
+        // `activeBase` keeps `show` from deduping against that reset state, so
+        // an idle mark is repainted instead of silently going away.
         release()
         baseHref = ''
-        show(kind, label, activeBase)
+        activeBase = null
+        show(kind, label, base)
       }
 
       return { show, release, repaint, refresh }

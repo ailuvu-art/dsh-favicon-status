@@ -17,7 +17,7 @@ globalThis.__dshFaviconStatusTestHook = value => { internals = value }
 function setup(html = '<div id="root"></div>') {
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { pretendToBeVisual: true })
   const saved = {}
-  for (const key of ['window', 'document', 'MutationObserver', 'IS_REACT_ACT_ENVIRONMENT']) saved[key] = globalThis[key]
+  for (const key of ['window', 'document', 'MutationObserver', 'IS_REACT_ACT_ENVIRONMENT', 'matchMedia']) saved[key] = globalThis[key]
   globalThis.window = dom.window
   globalThis.document = dom.window.document
   globalThis.MutationObserver = dom.window.MutationObserver
@@ -28,8 +28,18 @@ function setup(html = '<div id="root"></div>') {
 
   let plugin
   let panel
+  let schemeListener = null
+  let themeHandler = null
   dom.window.__ModuleLoader__ = { load: ({ factory }) => { plugin = factory(() => React) } }
   new Function('window', source)(dom.window)
+
+  // A matchMedia the test controls, so the boot effect's scheme listener can
+  // be fired by hand; the plugin reads it through Node's globalThis.
+  globalThis.matchMedia = () => ({
+    matches: false,
+    addEventListener: (_type, fn) => { schemeListener = fn },
+    removeEventListener: () => {},
+  })
 
   const observe = value => ({ getSnapshot: () => value, subscribe: () => () => {} })
   const disposers = []
@@ -44,7 +54,7 @@ function setup(html = '<div id="root"></div>') {
     },
     get: () => undefined,
     effect: fn => { disposers.push(fn()) },
-    on: () => {},
+    on: (event, fn) => { if (event === 'theme/change') themeHandler = fn },
   })
 
   const root = createRoot(dom.window.document.querySelector('#root'))
@@ -55,7 +65,13 @@ function setup(html = '<div id="root"></div>') {
     for (const [key, value] of Object.entries(saved)) globalThis[key] = value
   }
   // apply() publishes its live stores for tests; see the note in client.js.
-  return { dom, React, ReactDOM, root, act, panel, settings: internals.lastApply.settings, domain: internals.lastApply.domain, teardown }
+  return {
+    dom, React, ReactDOM, root, act, panel,
+    settings: internals.lastApply.settings, domain: internals.lastApply.domain,
+    themeFlip: () => themeHandler?.(),
+    schemeFlip: () => schemeListener?.(),
+    teardown,
+  }
 }
 
 test('with the mark on, idle keeps the plugin favicon; off restores the originals', () => {
@@ -134,5 +150,20 @@ test('the This-domain section follows the feature switch', () => {
     assert.ok(!doc.querySelector('[role="group"][aria-label="domain.hue"]'), 'the switch hides the whole section')
     env.act(() => env.settings.set({ domainMark: true }))
     assert.ok(doc.querySelector('[role="group"][aria-label="domain.hue"]'), 'and brings it back')
+  } finally { env.teardown() }
+})
+
+test('a theme or scheme flip repaints the idle mark instead of dropping it', () => {
+  const env = setup()
+  try {
+    const doc = env.dom.window.document
+    assert.ok(doc.querySelector('link[rel~="icon"]#dsh-favicon-status'), 'idle with the mark owns the tab')
+    env.act(() => env.themeFlip())
+    assert.ok(doc.querySelector('link[rel~="icon"]#dsh-favicon-status'), 'theme/change keeps the mark owned')
+    env.act(() => env.schemeFlip())
+    assert.ok(doc.querySelector('link[rel~="icon"]#dsh-favicon-status'), 'an OS scheme flip keeps the mark owned')
+    // and it still survives an unrelated status tick afterwards
+    env.act(() => env.domain.set({ label: 'P' }))
+    assert.ok(doc.querySelector('link[rel~="icon"]#dsh-favicon-status'), 'the mark keeps working after the flip')
   } finally { env.teardown() }
 })
