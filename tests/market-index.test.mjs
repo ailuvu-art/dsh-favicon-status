@@ -22,7 +22,7 @@ test('committed index lists a valid version for this package', () => {
   assert.ok(plugin, `index lists ${pkg.name}`)
   assert.ok(plugin.versions.length > 0, 'index lists at least one version')
   const current = plugin.versions.find(candidate => candidate.version === pkg.version)
-  if (current) assert.equal(current.engines.dsh, pkg.dsh.engines.dsh)
+  if (current) assert.equal(current.engines.dsh, pkg.engines.dsh)
   const tags = document.plugins[0]?.['dist-tags'] ?? {}
   assert.ok(Object.values(tags).includes(plugin.versions[0].version))
 })
@@ -69,4 +69,19 @@ test('--release requires --validate', () => {
   const result = market('--release')
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /requires --validate/)
+})
+
+test('package.json and package-lock.json declare top-level engines.dsh >=0.2.3-alpha.1', () => {
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
+  assert.equal(pkg.engines?.dsh, '>=0.2.3-alpha.1')
+  assert.equal(pkg.dsh?.engines, undefined)
+  assert.equal(lock.version, pkg.version)
+  assert.equal(lock.packages?.['']?.version, pkg.version)
+  assert.deepEqual(lock.packages?.['']?.engines, pkg.engines)
+})
+
+test('buildIndex rejects a commit that only declares legacy dsh.engines.dsh', () => {
+  const result = market('--commit', 'd664c84d0a209b7773d19f03886bb13b60556635')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /package\.json must declare engines\.dsh/)
 })

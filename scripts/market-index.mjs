@@ -81,9 +81,9 @@ async function buildIndex() {
   const title = await localizedMeta('title', commit)
   const description = await localizedMeta('description', commit)
   const version = manifest.version
-  const engines = manifest.dsh?.engines?.dsh
+  const engines = manifest.engines?.dsh
   if (typeof engines !== 'string' || engines.trim() === '') {
-    throw new Error('package.json must declare dsh.engines.dsh for marketplace compatibility')
+    throw new Error('package.json must declare engines.dsh for marketplace compatibility')
   }
 
   const plugin = {
@@ -133,8 +133,8 @@ async function validateCommitted() {
     throw new Error(`index.json does not list the package version ${pkg.version}`)
   }
   const version = current ?? plugin.versions[0]
-  if (current && version.engines.dsh !== pkg.dsh?.engines?.dsh) {
-    throw new Error(`index.json engines.dsh (${version.engines.dsh}) does not match package.json (${pkg.dsh?.engines?.dsh})`)
+  if (current && version.engines.dsh !== pkg.engines?.dsh) {
+    throw new Error(`index.json engines.dsh (${version.engines.dsh}) does not match package.json (${pkg.engines?.dsh})`)
   }
   const target = marketInstallTarget(plugin.name, version)
   if (version.source.type === 'git') await assertPinnedMetadata(plugin.name, version)
@@ -153,8 +153,9 @@ async function assertPinnedMetadata(name, version) {
   if (manifest.version !== version.version) {
     throw new Error(`${version.source.commit} contains ${manifest.version}, not ${version.version}`)
   }
-  if (manifest.dsh?.engines?.dsh !== version.engines.dsh) {
-    throw new Error(`${version.source.commit} declares engines.dsh ${manifest.dsh?.engines?.dsh}, not ${version.engines.dsh}`)
+  const pinnedEngines = manifest.engines?.dsh ?? manifest.dsh?.engines?.dsh
+  if (pinnedEngines !== version.engines.dsh) {
+    throw new Error(`${version.source.commit} declares engines.dsh ${pinnedEngines}, not ${version.engines.dsh}`)
   }
 }
 
@@ -284,7 +285,7 @@ async function npmSource(version) {
   if (!files.includes(patch.replace(/^\.\//, ''))) {
     throw new Error(`${pkg.name}@${version} does not ship its bundle patch in "files"`)
   }
-  if (manifest.dsh?.engines?.dsh !== pkg.dsh?.engines?.dsh) {
+  if ((manifest.engines?.dsh ?? manifest.dsh?.engines?.dsh) !== pkg.engines?.dsh) {
     throw new Error(`${pkg.name}@${version} declares a different engines.dsh than this checkout`)
   }
   const published = Date.parse(packument.time?.[version])
