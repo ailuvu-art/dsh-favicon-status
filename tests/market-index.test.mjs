@@ -85,3 +85,34 @@ test('buildIndex rejects a commit that only declares legacy dsh.engines.dsh', ()
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /package\.json must declare engines\.dsh/)
 })
+
+test('npm pack ships exact bundle files and valid locale detail assets', () => {
+  const packed = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], { cwd: root, encoding: 'utf8' }))
+  const paths = new Set(packed[0].files.map(entry => entry.path))
+  for (const required of ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'docs/DETAIL.md', 'docs/preview.svg', 'locale/en.json', 'locale/vi.json', 'README.md', 'CHANGELOG.md', 'LICENSE']) {
+    assert.ok(paths.has(required), `tarball includes ${required}`)
+  }
+  for (const file of paths) {
+    assert.doesNotMatch(file, /^(docs\/superpowers|docs\/mockups|tests|scripts|index\.json)/, `tarball excludes ${file}`)
+  }
+  for (const localeFile of ['locale/en.json', 'locale/vi.json']) {
+    const locale = JSON.parse(readFileSync(join(root, localeFile), 'utf8'))
+    assert.equal(locale.meta?.detail, 'docs/DETAIL.md')
+  }
+})
+
+test('DETAIL.md and README.md document 0.5.0 domain mark and >=0.2.3-alpha.1 floor without Plugin Manager pitfalls', () => {
+  const detail = readFileSync(join(root, 'docs/DETAIL.md'), 'utf8')
+  const readme = readFileSync(join(root, 'README.md'), 'utf8')
+  const prose = detail.replace(/```[\s\S]*?```|`[^`\n]*`/g, '')
+  assert.ok(Buffer.byteLength(detail, 'utf8') < 1024 * 1024)
+  assert.doesNotMatch(prose, /<[a-z][^>\n]*>/i, 'no raw HTML in DETAIL.md')
+  assert.doesNotMatch(detail, /\]\((?!https?:\/\/|preview\.svg)[^)]+\)/, 'no relative links other than preview.svg')
+  assert.doesNotMatch(detail, /0\.2\.2-rc\.3/)
+  assert.doesNotMatch(readme, /0\.2\.2-rc\.3/)
+  assert.match(detail, /0\.2\.3-alpha\.1/)
+  assert.match(readme, /0\.2\.3-alpha\.1/)
+  for (const term of ['Domain mark', 'This domain', 'Hue', 'Letter', 'Upload image', 'Clear this domain', 'dsh-favicon-status.domain.v1']) {
+    assert.ok(detail.includes(term), `DETAIL.md mentions ${term}`)
+  }
+})
