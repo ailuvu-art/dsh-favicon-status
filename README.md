@@ -40,7 +40,7 @@ Open **Plugins** → **Tab status**. Under **Features**, each surface has its ow
 
 | Switch | Turns off |
 |---|---|
-| Tab badge | The favicon dot and the spinning ring; the original icon returns. |
+| Tab badge | The favicon dot and the spinning ring; the bare domain mark remains (or the original icon when Domain mark is also off). |
 | Title prefix | The text layered in front of the page title. |
 | Failed row mark | The red **!** after a failed Session and its reason in the hover card. |
 | Failed list | The count beside Settings and the list it opens. |

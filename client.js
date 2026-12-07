@@ -195,8 +195,8 @@ window.__ModuleLoader__.load({
 
     /**
      * The tile's letter: the first alphanumeric character of the host,
-     * uppercased. A host with no letters at all (a bare IP) shows 'D' — a
-     * leading digit carries no identity (spec 2026-12-06, rule 1).
+     * uppercased. A host with no A–Z letters at all (a bare IP) shows 'D'
+     * (spec 2026-12-06, rule 1).
      */
     function letterFor(host) {
       if (!/[a-z]/i.test(host)) return 'D'
@@ -597,6 +597,16 @@ window.__ModuleLoader__.load({
 
     // ---------- domain mark store ----------
 
+    /** Decoded byte count of a PNG data URL, or `null` when malformed. */
+    function iconByteLength(href) {
+      if (typeof href !== 'string' || !href.startsWith('data:image/png;base64,')) return null
+      try {
+        return globalThis.atob(href.slice(22)).length
+      } catch {
+        return null
+      }
+    }
+
     /**
      * Coerce stored or partial domain data: only fields the mark can actually
      * draw survive, so a hand-edited or stale store cannot break the tab icon.
@@ -611,11 +621,8 @@ window.__ModuleLoader__.load({
         const label = value.label.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase()
         if (label !== '') out.label = label
       }
-      if (typeof value.icon === 'string' && value.icon.startsWith('data:image/png;base64,')) {
-        try {
-          if (globalThis.atob(value.icon.slice(22)).length <= IDENTITY_LIMIT) out.icon = value.icon
-        } catch { /* malformed base64: dropped */ }
-      }
+      const bytes = iconByteLength(value.icon)
+      if (bytes !== null && bytes <= IDENTITY_LIMIT) out.icon = value.icon
       return out
     }
 
@@ -1162,7 +1169,9 @@ window.__ModuleLoader__.load({
                     const fh = height * scale
                     c.drawImage(image, (SIZE - w) / 2, (SIZE - fh) / 2, w, fh)
                     const url = canvas.toDataURL('image/png')
-                    if (url.length > IDENTITY_LIMIT) { setMessage('domain.tooLarge'); return }
+                    const bytes = iconByteLength(url)
+                    if (bytes === null) { setMessage('domain.badImage'); return }
+                    if (bytes > IDENTITY_LIMIT) { setMessage('domain.tooLarge'); return }
                     domain.set({ icon: url })
                     setMessage('')
                   } catch { setMessage('domain.badImage') }

@@ -17,7 +17,7 @@ globalThis.__dshFaviconStatusTestHook = value => { internals = value }
 function setup(html = '<div id="root"></div>') {
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { pretendToBeVisual: true })
   const saved = {}
-  for (const key of ['window', 'document', 'MutationObserver', 'IS_REACT_ACT_ENVIRONMENT', 'matchMedia']) saved[key] = globalThis[key]
+  for (const key of ['window', 'document', 'MutationObserver', 'IS_REACT_ACT_ENVIRONMENT', 'matchMedia', 'FileReader', 'Image']) saved[key] = globalThis[key]
   globalThis.window = dom.window
   globalThis.document = dom.window.document
   globalThis.MutationObserver = dom.window.MutationObserver
@@ -165,5 +165,54 @@ test('a theme or scheme flip repaints the idle mark instead of dropping it', () 
     // and it still survives an unrelated status tick afterwards
     env.act(() => env.domain.set({ label: 'P' }))
     assert.ok(doc.querySelector('link[rel~="icon"]#dsh-favicon-status'), 'the mark keeps working after the flip')
+  } finally { env.teardown() }
+})
+
+test('upload caps decoded PNG bytes at 16 KB, matching the store', () => {
+  const env = setup()
+  try {
+    let resizedUrl = ''
+    globalThis.FileReader = class {
+      readAsDataURL() {
+        this.result = 'data:image/png;base64,AAAA'
+        this.onload?.()
+      }
+    }
+    globalThis.Image = class {
+      naturalWidth = 64
+      naturalHeight = 64
+      set src(_value) { this.onload?.() }
+    }
+    env.dom.window.HTMLCanvasElement.prototype.getContext = () => ({
+      clearRect() {},
+      drawImage() {},
+    })
+    env.dom.window.HTMLCanvasElement.prototype.toDataURL = () => resizedUrl
+
+    env.act(() => env.root.render(env.panel({ view: 'page' })))
+    const doc = env.dom.window.document
+    const fileInput = doc.querySelector('input[type="file"]')
+    assert.ok(fileInput, 'the hidden file input renders')
+
+    const pickFile = () => {
+      Object.defineProperty(fileInput, 'files', {
+        configurable: true,
+        value: [new env.dom.window.File(['x'], 'logo.png', { type: 'image/png' })],
+      })
+      env.act(() => fileInput.dispatchEvent(new env.dom.window.Event('change', { bubbles: true })))
+    }
+
+    // 15,000 decoded bytes is under 16 KB (16,384), even though its base64 data URL exceeds 20,000 chars.
+    const fits16Kb = 'data:image/png;base64,' + Buffer.alloc(15_000, 1).toString('base64')
+    resizedUrl = fits16Kb
+    pickFile()
+    assert.equal(doc.querySelector('[role="alert"]')?.textContent ?? null, null, '15 KB decoded PNG raises no size alert')
+    assert.equal(env.domain.getSnapshot().icon, fits16Kb, '15 KB decoded PNG is stored')
+
+    // 16,385 decoded bytes is 1 byte over the 16 KB ceiling: rejected, prior icon preserved.
+    resizedUrl = 'data:image/png;base64,' + Buffer.alloc(16_385, 1).toString('base64')
+    pickFile()
+    assert.equal(doc.querySelector('[role="alert"]')?.textContent, 'domain.tooLarge', 'over-16 KB decoded PNG shows tooLarge')
+    assert.equal(env.domain.getSnapshot().icon, fits16Kb, 'rejected upload leaves stored icon untouched')
   } finally { env.teardown() }
 })
