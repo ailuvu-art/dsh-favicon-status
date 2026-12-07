@@ -21,8 +21,10 @@ Version history, including every fix, lives in [CHANGELOG.md](CHANGELOG.md).
 | 🟢 Green dot | `✓ 3 Done · ` | A Session finished successfully while you were viewing another one. |
 | 🔵 Spinning ring | `● Running · ` (`● 3 Running · ` for several) | A Session or one of its subagents is running, and nothing above applies. |
 | Original icon | none | Nothing to report. |
+| Domain icon | none | The domain mark — the per-domain tile or uploaded icon shows instead of the original, even when nothing is reported. |
 
 - **Priority:** red > yellow > green > running > idle. The most urgent state wins.
+- **Domain mark:** with the mark on, the tab shows your domain's tile (or uploaded icon) in every state — idle included — and the status dot rides on top of it. With the mark off, idle restores the original icon as before.
 - **Counts:** the title always shows how many Sessions are in the winning state. The favicon dot shows a number only when there are several (up to `9+`).
 - **Clearing:** open the Session. Red, yellow and green all clear the same way the sidebar dots do. The red **!** clears with them, because both read the same acknowledgement.
 - **Row marker vs. spinner:** a Session that is running again shows its spinner instead; the **!** and the hover reason both disappear with the marker until the new turn fails too.
@@ -38,12 +40,20 @@ Open **Plugins** → **Tab status**. Under **Features**, each surface has its ow
 
 | Switch | Turns off |
 |---|---|
-| Tab badge | The favicon dot and the spinning ring; the original icon returns. |
+| Tab badge | The favicon dot and the spinning ring; the bare domain mark remains (or the original icon when Domain mark is also off). |
 | Title prefix | The text layered in front of the page title. |
 | Failed row mark | The red **!** after a failed Session and its reason in the hover card. |
 | Failed list | The count beside Settings and the list it opens. |
+| Domain mark | The per-domain icon; the original favicon returns when idle. |
 
 Changes apply immediately and are stored in this browser (`dsh-favicon-status.settings.v1`), beside the acknowledgement. **Reset to defaults** turns them all back on.
+
+**This domain** — with the mark on, one section for the site you are on:
+
+- **Hue** — eight fixed colours. Your domain gets one automatically from its address; a swatch overrides it, **Auto** puts it back.
+- **Letter** — the first character of the address, editable to any one or two characters, so same-hue domains tell themselves apart.
+- **Upload image…** — a local PNG/JPEG/WebP/GIF becomes this domain's icon: contained into 64 px and stored here, refused with a message when the result is over 16 KB. **Clear this domain** removes it again.
+- The mark is stored per origin (`dsh-favicon-status.domain.v1`) and stays in this browser — open the plugin's page on each DSH domain to set its own.
 
 The switches are per browser, like the acknowledgements: a second browser keeps its own choice. Switching the mark off does not forget which failures you have seen, so switching it back on shows the same marks it would have shown.
 
@@ -103,6 +113,8 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
 | Green | `--dsw-alias-state-success-primary` | `#30a46c` |
 | Running | `--dsw-alias-brand-primary` | `#3e8cf0` |
 
+The domain mark's eight hues are fixed — theme-independent, and chosen clear of the four state colours above: `#f76b15`, `#97d013`, `#12a594`, `#0091d3`, `#5e5ce6`, `#7c5cff`, `#bf5af2`, `#d6409f`.
+
 ## How it works
 
 - **Server** ([`index.js`](index.js)) registers a `faviconTurnOutcome` Session projection. Its value is `{ seq, code }` when the latest turn ended in a failure, and `null` otherwise. DSH sends it to the browser over the existing Session control stream, so nothing polls.
@@ -113,6 +125,7 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
 - **Failed list**: the browser half registers one more seat, `sidebar.footer.action`, beside Settings. It renders a count of the same failed map and, on click, a small list of those Sessions; choosing one opens it through the workspace controller and the mark clears as always.
 - **Red acknowledgement** is stored per browser in `localStorage` under `dsh-favicon-status.ack.v1`. The first time the plugin runs, failures that already exist count as seen, so the tab does not start out red.
 - **Settings** are read from `localStorage` under `dsh-favicon-status.settings.v1` when the plugin starts. The **Features** panel on the plugin's page writes them, and the same update repaints the tab, so nothing waits for a reload.
+- **Domain mark**: the painter draws a base layer under the status overlay — the per-domain tile (a hash of the address picks one of eight hues; its first letter rides on it), an uploaded icon, or the original whale when the feature is off. While the mark is on, the plugin stays the tab icon's owner in every state, idle included.
 
 ## Troubleshooting
 
@@ -121,6 +134,8 @@ Badge colours come from the active DSH theme's state tokens and redraw when the 
 - **No ! on a failed row:** only Sessions whose latest turn broke, that you have not opened since, are marked — and the marker disappears while you hover the row, because the hover card carries `Failed — <reason>`. If the page has a `dsh-favicon-status seat` warning in the console, that seat was rejected (for example because another plugin occupies it); a seat a composition simply does not declare is skipped silently. The favicon and title carry on either way.
 - **The ! never clears:** open the broken Session in the main view. To reset everything, run `localStorage.removeItem('dsh-favicon-status.ack.v1')` in the console and refresh.
 - **The favicon flickers between two icons:** another plugin also rewrites the favicon. Turn it off.
+- **Two domains share a hue:** eight hues for many domains makes collisions likely. Open **Plugins** → **Tab status** → **This domain** on one of them and set a **Letter** (or a **Hue** swatch).
+- **Upload rejected:** an image the browser cannot decode, or one still over 16 KB after the 64 px resize, is refused with a message and the stored icon stays untouched. Local files only — a pasted URL would taint the canvas the icon is drawn from.
 
 ## Develop
 

@@ -4,6 +4,32 @@ Notable changes to **dsh-favicon-status**. Versions match `package.json`; the pa
 are reading ships with the bundle, so a fix listed here is present in every install that
 took that version or later.
 
+## 0.5.0 — 2026-12-06
+
+### Added
+
+- **The domain mark.** Every DSH domain you run side by side gets its own tab icon: a
+  rounded tile in one of eight fixed hues derived from the address, with the address's
+  first letter on it. No setup — the same domain picks the same tile on every reload, and
+  the status dot and spinner ride on top of it exactly as before. **This is a visual change
+  on upgrade: with nothing configured, the tab now shows the tile instead of the whale.**
+  One switch (**Domain mark** on the plugin's page) turns it off and returns the 0.4
+  behaviour.
+- **A This-domain section** under the switches. **Hue** swatches override the automatic
+  colour, **Letter** (up to two characters) tells same-hue domains apart, **Upload image…**
+  stores a local PNG/JPEG/WebP/GIF as the domain's own icon, and **Clear this domain**
+  removes the overrides. Everything is stored per origin in this browser
+  (`dsh-favicon-status.domain.v1`), so each domain keeps its own choice.
+
+### Changed
+
+- **Idle keeps the tab when the mark is on.** Without the mark, idle hands the favicon back
+  to the original links (unchanged from 0.4). With the mark on, the plugin stays the tab
+  icon's owner in every state and shows the bare mark when nothing is reported — the status
+  dot and prefix still clear as always.
+- Uploads are local files only, show the first frame of an animation, and are refused with
+  a message when the 64 px resize leaves them over 16 KB — the stored icon stays untouched.
+
 ## 0.4.0 — 2026-12-04
 
 ### Added

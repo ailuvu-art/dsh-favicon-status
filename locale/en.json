@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Tab status",
-    "description": "Mirrors Session status onto the browser tab. The favicon turns red when a turn broke, yellow when a Session waits for your answer or approval, green when a Session finished while you were elsewhere, and shows a spinner while Sessions run. The page title gets a matching prefix such as “⚠ 2 Waiting ·”. Opening the Session clears its badge. The broken Session’s row carries a red ! after its time, with the reason on hover. Each surface can be switched off on the plugin's page.",
+    "description": "Mirrors Session status onto the browser tab. The favicon turns red when a turn broke, yellow when a Session waits for your answer or approval, green when a Session finished while you were elsewhere, and shows a spinner while Sessions run. The page title gets a matching prefix such as “⚠ 2 Waiting ·”. Opening the Session clears its badge. The broken Session’s row carries a red ! after its time, with the reason on hover. Each surface can be switched off on the plugin's page. Every domain can also carry its own mark — a hue and letter from its address, or an uploaded icon — so side-by-side domains tell themselves apart.",
     "detail": "docs/DETAIL.md"
   }
 }
