@@ -59,7 +59,7 @@ The switches are per browser, like the acknowledgements: a second browser keeps 
 
 ## Requirements
 
-- DeepSeek Harness **0.2.2-rc.3 or later**, Web UI. The **!** marker, the failed list and the features panel are bonus surfaces: if a future DSH stops offering those seats, or the workspace controller is missing, the favicon, the title and whichever other surfaces did mount keep working.
+- DeepSeek Harness **0.2.3-alpha.1 or later**, Web UI. The **!** marker, the failed list and the features panel are bonus surfaces: if a future DSH stops offering those seats, or the workspace controller is missing, the favicon, the title and whichever other surfaces did mount keep working.
 - A browser that shows favicons in the tab bar. Some browsers hide favicons for pinned or grouped tabs.
 
 ## Install

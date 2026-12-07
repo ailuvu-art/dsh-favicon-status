@@ -308,7 +308,7 @@ test('plugin injects workspaces, waits for workspaces ready on first run, and re
 
 // ---------- main Session only ----------
 
-test('plugin injects uiSession.sessionStatus (DSH >= 0.2.2-rc.2)', () => {
+test('plugin injects uiSession.sessionStatus (DSH >= 0.2.3-alpha.1)', () => {
   assert.ok(plugin.inject.includes('uiSession'))
   assert.ok(plugin.inject.includes('uiSession.sessionStatus'))
 })

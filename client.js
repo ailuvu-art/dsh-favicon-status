@@ -1553,7 +1553,7 @@ window.__ModuleLoader__.load({
     if (typeof globalThis.__dshFaviconStatusTestHook === 'function') globalThis.__dshFaviconStatusTestHook(internals)
 
     return {
-      // DSH >= 0.2.2-rc.2: the status table is its own service and must be injected.
+      // DSH >= 0.2.3-alpha.1: the status table is its own service and must be injected.
       inject: ['sessions', 'uiSession', 'uiSession.sessionStatus', 'locale', 'workspaces', 'slots'],
       apply(ctx) {
         const painter = createPainter()
