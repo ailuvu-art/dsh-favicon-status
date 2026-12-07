@@ -16,8 +16,8 @@
         "vi": "Trạng thái tab"
       },
       "description": {
-        "en": "Mirrors Session status onto the browser tab. The favicon turns red when a turn broke, yellow when a Session waits for your answer or approval, green when a Session finished while you were elsewhere, and shows a spinner while Sessions run. The page title gets a matching prefix such as “⚠ 2 Waiting ·”. Opening the Session clears its badge. The broken Session’s row carries a red ! after its time, with the reason on hover. Each surface can be switched off on the plugin's page.",
-        "vi": "Hiển thị trạng thái Session trên tab trình duyệt. Favicon chuyển đỏ khi lượt bị lỗi, vàng khi Session chờ bạn trả lời hoặc phê duyệt, xanh lá khi Session hoàn tất lúc bạn ở nơi khác, và hiện vòng xoay khi Session đang chạy. Tiêu đề trang có tiền tố tương ứng như “⚠ 2 Chờ bạn ·”. Mở Session sẽ xóa huy hiệu. Dòng của phiên bị lỗi hiện dấu ! màu đỏ, rê chuột để xem lý do. Có thể tắt từng phần trong trang plugin."
+        "en": "Mirrors Session status onto the browser tab. The favicon turns red when a turn broke, yellow when a Session waits for your answer or approval, green when a Session finished while you were elsewhere, and shows a spinner while Sessions run. The page title gets a matching prefix such as “⚠ 2 Waiting ·”. Opening the Session clears its badge. The broken Session’s row carries a red ! after its time, with the reason on hover. Each surface can be switched off on the plugin's page. Every domain can also carry its own mark — a hue and letter from its address, or an uploaded icon — so side-by-side domains tell themselves apart.",
+        "vi": "Hiển thị trạng thái Session trên tab trình duyệt. Favicon chuyển đỏ khi lượt bị lỗi, vàng khi Session chờ bạn trả lời hoặc phê duyệt, xanh lá khi Session hoàn tất lúc bạn ở nơi khác, và hiện vòng xoay khi Session đang chạy. Tiêu đề trang có tiền tố tương ứng như “⚠ 2 Chờ bạn ·”. Mở Session sẽ xóa huy hiệu. Dòng của phiên bị lỗi hiện dấu ! màu đỏ, rê chuột để xem lý do. Có thể tắt từng phần trong trang plugin. Mỗi miền cũng có thể mang dấu riêng — màu và chữ cái theo địa chỉ, hoặc ảnh đã tải lên — để phân biệt các miền chạy song song."
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8cmVjdCB4PSI2IiB5PSIxMCIgd2lkdGg9IjUyIiBoZWlnaHQ9IjQwIiByeD0iOCIgZmlsbD0iIzNlOGNmMCIgb3BhY2l0eT0iLjE4Ii8+CiAgPHJlY3QgeD0iNiIgeT0iMTAiIHdpZHRoPSI1MiIgaGVpZ2h0PSIxMiIgcng9IjYiIGZpbGw9IiMzZThjZjAiLz4KICA8Y2lyY2xlIGN4PSIxOCIgY3k9IjM4IiByPSI3IiBmaWxsPSIjZTU0ODRkIi8+CiAgPGNpcmNsZSBjeD0iMzIiIGN5PSIzOCIgcj0iNyIgZmlsbD0iI2Y1YjMwMSIvPgogIDxjaXJjbGUgY3g9IjQ2IiBjeT0iMzgiIHI9IjciIGZpbGw9IiMzMGE0NmMiLz4KPC9zdmc+Cg==",
       "author": "ailuvu-art",
@@ -36,19 +36,19 @@
         ]
       },
       "dist-tags": {
-        "latest": "0.4.0"
+        "latest": "0.5.0"
       },
       "versions": [
         {
-          "version": "0.4.0",
-          "publishTimestamp": 1796397151,
+          "version": "0.5.0",
+          "publishTimestamp": 1796627151,
           "source": {
             "type": "git",
             "url": "https://github.com/ailuvu-art/dsh-favicon-status",
-            "commit": "d664c84d0a209b7773d19f03886bb13b60556635"
+            "commit": "7d72195e44f2bec2bf9e3cc064c0871da8337fc7"
           },
           "engines": {
-            "dsh": ">=0.2.2-rc.3"
+            "dsh": ">=0.2.3-alpha.1"
           }
         }
       ]
